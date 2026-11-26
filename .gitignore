@@ -1,0 +1,17 @@
+# Dependencies
+node_modules
+
+# Production build
+dist
+dist-ssr
+
+# Environment variables (Keeps your Supabase keys private!)
+.env
+.env.local
+.env.*.local
+
+# Logs & Editor files
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
