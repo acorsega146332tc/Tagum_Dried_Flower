@@ -28,7 +28,7 @@ A React + Supabase web application starter based on the uploaded **ORDRI-BLOOM: 
 The proposal excludes online payment, delivery tracking, and delivery management. The application does not add those features. It does not automatically approve orders: an owner must review each pending request.
 
 ## Requirements
-- Node.js 18 or newer
+- Node.js 20 or newer (required by @supabase/supabase-js 2.x)
 - A Supabase project
 
 ## Run locally

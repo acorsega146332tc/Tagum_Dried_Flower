@@ -54,3 +54,5 @@ a.text-link{text-decoration:none}
  .admin-heading-actions .btn{flex:1}
  .manage-row>.grow{min-width:45%}
 }
+.status.preparing{background:#e8eef5;color:#41627f}
+.status.completed{background:#e4efe6;color:#2f6a3f}
