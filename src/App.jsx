@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { Upload as UploadIcon } from 'lucide-react';
 import { Flower2, Menu, X, ShoppingBag, UserRound, LogOut, LayoutDashboard, Package, ClipboardList, SlidersHorizontal, MessageCircle, Bell, Search, Plus, Minus, Trash2, Check, XCircle, Leaf, ArrowRight, Heart, Settings, RefreshCw, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const money = n => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:2}).format(Number(n||0));
@@ -41,7 +42,10 @@ function friendlyAuthError(error){
 // Admin workspace pages (rendered inside the sidebar shell) plus a friendly
 // order-type label used across the storefront and the admin order tables.
 const PH_MOBILE='(0|\\+63)9[0-9 \\-]{9,12}';
-const adminPages=['admin','admin-orders','customers','products','options','faqs','settings'];
+const adminPages=['admin','admin-orders','customers','products','options','flower-options','faqs','settings'];
+const defaultFlowerAttrs=[['shape',['Rose','Sunflower','Tulip']],['color',['Cream','Blush','Terracotta','Yellow','White','Mixed']],['arrangement',['Center','Far left','Far right']]].flatMap(([kind,names])=>names.map((name,i)=>({id:kind+i,kind,name,is_active:true,sort_order:i})));
+// Most specific preview wins: shape+color+arrangement -> shape+color -> shape+arrangement -> shape
+const findPreview=(previews,f)=>{const m=(s,c,a)=>previews.find(p=>p.shape===s&&(p.color||'')===c&&(p.arrangement||'')===a);return m(f.shape,f.color,f.placement)||m(f.shape,f.color,'')||m(f.shape,'',f.placement)||m(f.shape,'','')||null;};
 const safeUrl=u=>{const s=(u||'').trim();return /^https?:[/][/]/i.test(s)?s:null;};
 function OrderExtras({order}){const ev=order.event_details||{};const keys=Object.keys(ev).filter(k=>ev[k]);return <>{keys.length>0&&<><h6>Wedding details</h6>{keys.map(k=><p key={k}><b>{k}:</b> {String(ev[k])}</p>)}</>}{(order.order_items||[]).filter(i=>i.customization_details?.flower).map(i=>{const d=i.customization_details;return <p key={i.id}><b>{i.item_name}:</b> {d.flower.shape}, {d.flower.color}, {d.flower.placement}{Object.entries(d).filter(([k])=>k!=='flower').map(([k,v])=>' · '+k+': '+(v?.name)).join('')}</p>;})}</>;}
 const orderType=t=>{if(!t)return '—';const s=t.replace('_',' ');return s.charAt(0).toUpperCase()+s.slice(1);};
@@ -53,15 +57,23 @@ function App(){
  const [orders,setOrders]=useState([]), [notifications,setNotifications]=useState([]), [category,setCategory]=useState('All bouquets'), [search,setSearch]=useState(''), [cart,setCart]=useState([]), [chatOpen,setChatOpen]=useState(false), [chatAnswer,setChatAnswer]=useState('');
  const [mobileNav,setMobileNav]=useState(false), [selectedOrder,setSelectedOrder]=useState(null), [editProduct,setEditProduct]=useState(null), [editOption,setEditOption]=useState(null), [editFaq,setEditFaq]=useState(null), [authError,setAuthError]=useState(''), [customers,setCustomers]=useState([]);
  const isAdmin=profile?.role==='admin';
+ const [flowerAttrs,setFlowerAttrs]=useState(defaultFlowerAttrs), [flowerPreviews,setFlowerPreviews]=useState([]);
+ useEffect(()=>{ if(isSupabaseConfigured) loadData(); },[]);
  const pendingOrders=orders.filter(o=>o.status==='pending').length;
  const inAdmin=isAdmin&&adminPages.includes(page);
  useEffect(()=>{ if(!isSupabaseConfigured){setLoading(false);return;} supabase.auth.getSession().then(({data})=>setSession(data.session)).finally(()=>setLoading(false)); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);}); return ()=>subscription.unsubscribe(); },[]);
  useEffect(()=>{ if(!session){setProfile(null);setOrders([]);setNotifications([]);return;} loadProfile(); },[session?.user?.id]);
  useEffect(()=>{ if(session && profile) loadData(); },[session?.user?.id,profile?.role]);
  useEffect(()=>{ if(!isAdmin&&adminPages.includes(page))setPage('home'); },[isAdmin,page]);
+ useEffect(()=>{ if(isAdmin&&['customize','wedding','summary','orders'].includes(page))setPage('admin'); },[isAdmin,page]);
  useEffect(()=>{ if(session&&profile&&page==='auth')setPage(profile.role==='admin'?'admin':'home'); },[session,profile,page]);
  async function loadProfile(){ const {data,error}=await supabase.from('profiles').select('*').eq('id',session.user.id).single(); if(error){setNotice('Your profile is not ready. Please contact the administrator.');return;} setProfile(data); }
+ async function loadFlowerData(){
+   const [{data:a,error:ea},{data:pv,error:ep}]=await Promise.all([supabase.from('flower_attributes').select('*').order('sort_order'),supabase.from('flower_previews').select('*').order('created_at',{ascending:false})]);
+   if(!ea&&a&&a.length)setFlowerAttrs(a); if(!ep&&pv)setFlowerPreviews(pv);
+ }
  async function loadData(){
+   await loadFlowerData();
    const [{data:p},{data:o},{data:s},{data:f},{data:ord},{data:n}] = await Promise.all([
     supabase.from('products').select('*').order('created_at',{ascending:false}),supabase.from('customization_options').select('*').order('category'),supabase.from('shop_settings').select('*').eq('id',1).maybeSingle(),supabase.from('chatbot_faqs').select('*').order('created_at'),supabase.from('orders').select('*,order_items(*),customer:profiles!orders_customer_id_fkey(full_name,mobile_number)').order('created_at',{ascending:false}),supabase.from('notifications').select('*').order('created_at',{ascending:false})
    ]);
@@ -97,17 +109,17 @@ function App(){
  const nav=(target,label,Icon)=> <button className={`nav-link ${page===target?'active':''}`} onClick={()=>{setPage(target);setMobileNav(false);}}><Icon size={17}/><span>{label}</span></button>;
  if(loading)return <div className="loading-screen"><Flower2 size={34}/><p>Preparing something lovely...</p></div>;
  if(!isSupabaseConfigured)return <SetupScreen/>;
- return <div className="app-shell">
+ return <div className={'app-shell'+(isAdmin?' is-admin':'')}>
   <div className="announce"><span>{settings.accepting_orders?'Handmade dried flower bouquets · Tagum City, Davao del Norte':'New orders are temporarily paused'}</span></div>
-  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><span className="brand-mark"><Flower2 size={23}/></span><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{nav('wedding','Weddings',Heart)}{nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions"><button className="icon-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/></button>{session?<><button className="user-chip" onClick={()=>setPage(isAdmin?'admin':'orders')}><UserRound size={16}/><span>{profile?.full_name?.split(' ')[0]||'Account'}</span></button><button className="icon-btn" onClick={signOut} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
-  {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{nav('wedding','Weddings',Heart)}{nav('customize','Build a bouquet',SlidersHorizontal)}{nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
+  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><span className="brand-mark"><Flower2 size={23}/></span><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('wedding','Weddings',Heart)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{!isAdmin&&<button className="icon-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/></button>}{session?<><button className="user-chip" onClick={()=>setPage(isAdmin?'admin':'orders')}><UserRound size={16}/><span>{profile?.full_name?.split(' ')[0]||'Account'}</span></button><button className="icon-btn" onClick={signOut} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
+  {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('wedding','Weddings',Heart)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{!isAdmin&&nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
   {notice&&<div className="notice container"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
   <main>{isAdmin&&!inAdmin&&<div className="admin-banner">You are viewing the storefront as the shop owner. Ordering is disabled for admin accounts.</div>}
    {page==='home'&&<HomePage setPage={setPage} products={products} accepting={settings.accepting_orders} chatOpen={chatOpen} setChatOpen={setChatOpen} faqs={faqs} chatAnswer={chatAnswer} setChatAnswer={setChatAnswer}/>}
    {page==='auth'&&<AuthPage mode={authMode} setMode={setAuthMode} signIn={signIn} register={register} error={authError}/>}
    {page==='catalog'&&<CatalogPage products={visibleProducts} category={category} setCategory={setCategory} search={search} setSearch={setSearch} addToCart={addToCart} setPage={setPage} accepting={settings.accepting_orders}/>}
    {page==='wedding'&&<WeddingPage products={products.filter(p=>p.category==='Wedding'&&p.is_available!==false).slice(0,3)} addToCart={addToCart} accepting={settings.accepting_orders}/>}
-   {page==='customize'&&<CustomizePage options={options.filter(o=>o.is_active!==false)} addToCart={addToCart} accepting={settings.accepting_orders}/>}
+   {page==='customize'&&<CustomizePage options={options.filter(o=>o.is_active!==false)} addToCart={addToCart} accepting={settings.accepting_orders} attrs={flowerAttrs} previews={flowerPreviews}/>}
    {page==='summary'&&<SummaryPage cart={cart} total={cartTotal} updateQty={updateQty} remove={key=>setCart(c=>c.filter(x=>x.key!==key))} submitOrder={submitOrder} accepting={settings.accepting_orders} setPage={setPage}/>}
    {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} settings={settings}/>}
    {inAdmin&&<section className="container"><AdminShell page={page} setPage={setPage} pending={pendingOrders} settings={settings}>
@@ -116,6 +128,7 @@ function App(){
     {page==='customers'&&<CustomersAdmin customers={customers}/>}
     {page==='products'&&<ProductsAdmin products={products} setEditProduct={setEditProduct} deleteProduct={deleteProduct}/>}
     {page==='options'&&<OptionsAdmin options={options} setEditOption={setEditOption} deleteOption={deleteOption}/>}
+    {page==='flower-options'&&<FlowerOptionsAdmin options={options} attrs={flowerAttrs} previews={flowerPreviews} reload={loadData} setNotice={setNotice}/>}
     {page==='faqs'&&<FaqsAdmin faqs={faqs} setEditFaq={setEditFaq} deleteFaq={deleteFaq}/>}
     {page==='settings'&&<ShopSettingsPage settings={settings} setAvailability={setAvailability} saveSettings={saveSettings}/>}
    </AdminShell></section>}
@@ -136,8 +149,19 @@ function ChatWidget({open,setOpen,faqs,answer,setAnswer}){return <div className=
 function AuthPage({mode,setMode,signIn,register,error}){return <section className="auth-wrap"><div className="auth-art"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1000&q=90"/><div><h2>Flowers that<br/>feel like you.</h2></div></div><div className="auth-form"><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1>{error&&<div className="alert alert-danger py-2">{error}</div>}{mode==='login'?<form onSubmit={signIn}><Field label="Email address" name="email" type="email"/><Field label="Password" name="password" type="password"/><button className="btn btn-green w-100 mt-3">Log in</button></form>:<form onSubmit={register}><Field label="Full name" name="name"/><Field label="Email address" name="email" type="email"/><Field label="Mobile number" name="mobile" placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/><Field label="Facebook account link" name="facebook" type="url" placeholder="https://facebook.com/your-profile" msg="Enter a full link starting with https://"/><div className="form-grid two"><Field label="Password" name="password" type="password" minLength={6}/><Field label="Confirm password" name="confirm" type="password" required/></div><button className="btn btn-green w-100 mt-3">Create account</button></form>}<p className="auth-switch">{mode==='login'?"New to ordri-bloom?":"Already have an account?"} <button onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create an account':'Log in'}</button></p></div></section>}
 function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><div className="filter-pills">{occasions.map(c=><button className={category===c?'selected':''} onClick={()=>setCategory(c)} key={c}>{c}</button>)}</div><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
 function WeddingPage({products,addToCart,accepting}){const [details,setDetails]=useState({date:'',guests:'',venue:'',palette:'',budget:'',requests:''});return <section className="container page-section"><div className="wedding-hero"><div><h1>For your once-in-a-lifetime kind of day.</h1><p>Tell us your vision. Our florist will craft a proposal around you.</p></div><img src="https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=900&q=85"/></div><div className="wedding-samples"><h3>Wedding bouquet inspiration</h3>{products.length?<div className="product-grid">{products.map(p=><article className="product-card" key={p.id}><img src={p.image_url||'https://images.unsplash.com/photo-1523438885200-e635ba2c371e?w=700'}/><div className="product-info"><b>{p.name}</b><p>{p.description}</p><strong>{money(p.price)}</strong></div></article>)}</div>:<p className="muted">No wedding arrangements listed yet.</p>}</div><div className="wedding-layout"><form className="wedding-form" onSubmit={e=>{e.preventDefault();addToCart({key:`wedding-${Date.now()}`,type:'wedding',name:'Wedding bouquet request',unit_price:0,details:{...details}});}}><h3>Your celebration</h3><div className="form-grid two"><Field label="Wedding date" type="date" required value={details.date} onChange={v=>setDetails({...details,date:v})}/><Field label="Estimated guest count" value={details.guests} onChange={v=>setDetails({...details,guests:v})} placeholder="e.g. 100–150 guests"/><Field label="Venue / city" value={details.venue} onChange={v=>setDetails({...details,venue:v})}/><Field label="Preferred floral palette" value={details.palette} onChange={v=>setDetails({...details,palette:v})} placeholder="Ivory, sage & soft blush"/><Field label="Estimated floral budget (₱)" type="number" min="0" value={details.budget} onChange={v=>setDetails({...details,budget:v})}/><Field label="Preferred arrangement" value={details.requests} onChange={v=>setDetails({...details,requests:v})} placeholder="Bridal bouquet, entourage..." wide/></div><button className="btn btn-green mt-3" disabled={!accepting}>Add wedding request <ArrowRight size={16}/></button></form><aside className="wedding-note"><h3>Every love story is different.</h3><p>Your request is a starting point, not a final booking. We will review your date, flower availability, and budget before approval.</p></aside></div></section>}
-function CustomizePage({options,addToCart,accepting}){const [chosen,setChosen]=useState({});const [flower,setFlower]=useState({shape:'Rose',color:'Cream',placement:'Center'});const selected=Object.values(chosen).filter(Boolean);const total=selected.reduce((s,o)=>s+Number(o.price),0);const groups=['Dried Flowers','Ribbon','Wrapper','Add-ons'];return <section className="container page-section"><div className="page-title"><h1>Build a bouquet.</h1></div><div className="custom-layout"><div className="custom-options"><div className="custom-group"><h3>Dried flowers</h3><div className="form-grid two"><Field label="Flower shape" value={flower.shape} onChange={v=>setFlower({...flower,shape:v})} options={['Rose','Sunflower','Tulip']}/><Field label="Flower color" value={flower.color} onChange={v=>setFlower({...flower,color:v})} options={['Cream','Blush','Terracotta','Yellow','White','Mixed']}/><Field label="Arrangement" value={flower.placement} onChange={v=>setFlower({...flower,placement:v})} options={['Center','Far left','Far right']}/></div>{options.filter(o=>o.category==='Dried Flowers').map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>{groups.slice(1).map((g,i)=><div className="custom-group" key={g}><h3>{g}</h3>{options.filter(o=>o.category===g).map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>)}</div><aside className="custom-summary"><div className="bouquet-placeholder"><Flower2 size={48}/></div><p><b>{flower.shape} bouquet</b><br/><small>{flower.color} · {flower.placement}</small></p><div className="summary-lines">{selected.map(o=><div key={o.id}><span>{o.name}</span><b>{money(o.price)}</b></div>)}</div><div className="total-line"><span>Estimated total</span><b>{money(total)}</b></div><button className="btn btn-green w-100 mt-3" disabled={!selected.length||!accepting} onClick={()=>addToCart({key:`custom-${Date.now()}`,type:'custom',name:`Custom ${flower.shape} bouquet`,unit_price:total,details:{flower,...Object.fromEntries(selected.map(o=>[o.category,o]))}})}>Add to order <ArrowRight size={16}/></button><small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small></aside></div></section>}
-function OptionChoice({option,chosen,setChosen}){const active=chosen[option.category]?.id===option.id;return <button className={`option-choice ${active?'active':''}`} onClick={()=>setChosen({...chosen,[option.category]:active?null:option})}><span className="radio-dot">{active&&<i/>}</span><span className="grow"><b>{option.name}</b><small>{option.description}</small></span><strong>{money(option.price)}</strong></button>}
+function CustomizePage({options,addToCart,accepting,attrs,previews}){
+ const names=k=>attrs.filter(a=>a.kind===k&&a.is_active!==false).map(a=>a.name);
+ const shapes=names('shape'),colors=names('color'),places=names('arrangement');
+ const [chosen,setChosen]=useState({});
+ const [sel,setSel]=useState({shape:'',color:'',placement:''});
+ const pick=(list,cur)=>list.includes(cur)?cur:(list[0]||'');
+ const flower={shape:pick(shapes,sel.shape),color:pick(colors,sel.color),placement:pick(places,sel.placement)};
+ const preview=findPreview(previews||[],flower);
+ const selected=Object.values(chosen).filter(Boolean).map(o=>options.find(x=>x.id===o.id)).filter(o=>o&&o.is_in_stock!==false);
+ const total=selected.reduce((s,o)=>s+Number(o.price),0);
+ const groups=['Dried Flowers','Ribbon','Wrapper','Add-ons'];
+ return <section className="container page-section"><div className="page-title"><h1>Build a bouquet.</h1></div><div className="custom-layout"><div className="custom-options"><div className="custom-group"><h3>Dried flowers</h3><div className="form-grid two"><Field label="Flower shape" value={flower.shape} onChange={v=>setSel({...sel,shape:v})} options={shapes}/><Field label="Flower color" value={flower.color} onChange={v=>setSel({...sel,color:v})} options={colors}/><Field label="Arrangement" value={flower.placement} onChange={v=>setSel({...sel,placement:v})} options={places}/></div>{options.filter(o=>o.category==='Dried Flowers').map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>{groups.slice(1).map(g=><div className="custom-group" key={g}><h3>{g}</h3>{options.filter(o=>o.category===g).map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>)}</div><aside className="custom-summary">{preview?<div className="bouquet-preview"><img key={preview.id} src={preview.image_url} alt={flower.shape+' '+flower.color+' bouquet'}/></div>:<div className="bouquet-placeholder"><Flower2 size={48}/><small>No preview for this combination yet</small></div>}<p><b>{flower.shape} bouquet</b><br/><small>{flower.color} · {flower.placement}</small></p><div className="summary-lines">{selected.map(o=><div key={o.id}><span>{o.name}</span><b>{money(o.price)}</b></div>)}</div><div className="total-line"><span>Estimated total</span><b>{money(total)}</b></div><button className="btn btn-green w-100 mt-3" disabled={!selected.length||!accepting||!flower.shape} onClick={()=>addToCart({key:'custom-'+Date.now(),type:'custom',name:'Custom '+flower.shape+' bouquet',unit_price:total,details:{flower,...Object.fromEntries(selected.map(o=>[o.category,o]))}})}>Add to order <ArrowRight size={16}/></button><small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small></aside></div></section>}
+function OptionChoice({option,chosen,setChosen}){const out=option.is_in_stock===false;const active=!out&&chosen[option.category]?.id===option.id;return <button type="button" disabled={out} className={'option-choice'+(active?' active':'')+(out?' out':'')} onClick={()=>setChosen({...chosen,[option.category]:active?null:option})}><span className="radio-dot">{active&&<i/>}</span><span className="grow"><b>{option.name}</b><small>{option.description}</small></span>{out?<em className="stock-tag">Out of stock</em>:<strong>{money(option.price)}</strong>}</button>}
 function SummaryPage({cart,total,updateQty,remove,submitOrder,accepting,setPage}){return <section className="container page-section"><div className="page-title"><h1>Order summary.</h1></div>{!cart.length?<div className="empty-state"><ShoppingBag size={34}/><h3>Your order is waiting for flowers.</h3><button className="btn btn-green" onClick={()=>setPage('catalog')}>Browse bouquets</button></div>:<div className="summary-layout"><div className="summary-list">{cart.map(item=><div className="summary-item" key={item.key}><div className="item-thumb"><Flower2 size={25}/></div><div className="grow"><b>{item.name}</b><small>{item.type==='custom'?'Customized arrangement':item.type==='wedding'?'Wedding request':item.details?.category}</small><strong>{item.type==='wedding'?`Budget request: ${money(item.details?.budget||0)}`:money(item.unit_price)}</strong></div><div className="qty-control"><button onClick={()=>updateQty(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>updateQty(item.key,1)}><Plus size={13}/></button></div><button className="icon-btn danger" onClick={()=>remove(item.key)}><Trash2 size={16}/></button></div>)}</div><aside className="checkout-card"><h3>Order total</h3><div className="total-line"><span>Subtotal</span><b>{money(total)}</b></div><div className="total-line"><span>Final total</span><b>{money(total)}</b></div><form onSubmit={submitOrder}><label className="field-label">Additional notes</label><textarea name="note" className="form-control" rows="3" placeholder="Share any details the owner should know..."/><button className="btn btn-green w-100 mt-3" disabled={!accepting}>Submit order for approval <ArrowRight size={16}/></button></form><small className="muted d-block mt-3">No online payment is collected. The owner reviews each request and arranges payment directly after approval. A wedding budget is not a confirmed price.</small></aside></div>}</section>}
 function OrdersPage({orders,notifications,markRead,settings}){return <section className="container page-section"><div className="page-title"><h1>My orders.</h1></div><div className="notification-list"><h3><Bell size={18}/> Notifications</h3>{notifications.map(n=><div className={`notification ${n.is_read?'read':''}`} key={n.id}><div><b>{n.title}</b><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div>{!n.is_read&&<button className="text-link" onClick={()=>markRead(n.id)}>Mark read</button>}</div>)}{!notifications.length&&<p className="muted">No notifications yet.</p>}</div><div className="orders-table-wrap"><h3>Order history</h3>{orders.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td></tr>)}</tbody></table></div>:<div className="empty-state compact"><ClipboardList size={30}/><h3>No orders yet</h3><p>Your submitted orders will appear here.</p></div>}</div><div className="contact-strip"><b>Approved orders</b><p>Contact details appear in your notification once an order is approved.</p><p>{settings.address}</p></div></section>}
 
@@ -152,6 +176,7 @@ function AdminShell({page,setPage,pending,settings,children}){
   {key:'customers',label:'Customers',Icon:UserRound},
   {key:'products',label:'Bouquet products',Icon:Package},
   {key:'options',label:'Customization options',Icon:SlidersHorizontal},
+  {key:'flower-options',label:'Flower customization',Icon:Flower2},
   {key:'faqs',label:'Chatbox FAQs',Icon:MessageCircle},
   {key:'settings',label:'Shop settings',Icon:Settings}
  ];
@@ -320,6 +345,135 @@ function OrderStatusActions({order,decide}){
 }
 function Stat({label,value,icon:Icon}){return <div className="stat-card"><span><Icon size={18}/></span><div><b>{value}</b><small>{label}</small></div></div>}
 function AdminTile({icon:Icon,title,detail,onClick}){return <button className="admin-tile" onClick={onClick}><span><Icon size={20}/></span><div><b>{title}</b><small>{detail}</small></div><ArrowRight size={16}/></button>}
+function PreviewForm({edit,shapes,colors,places,busy,onSave,onCancel}){
+ const [file,setFile]=useState(null);
+ const [url,setUrl]=useState(edit.image_url||'');
+ const pickFile=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;setFile(f);setUrl(URL.createObjectURL(f));};
+ return <form className="form-grid" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);onSave({shape:fd.get('shape')||'',color:fd.get('color')==='Any'?'':fd.get('color'),arrangement:fd.get('arrangement')==='Any'?'':fd.get('arrangement'),file});}}>
+  <Field label="Flower shape" name="shape" options={shapes} defaultValue={edit.shape||shapes[0]||''}/>
+  <Field label="Flower color" name="color" options={['Any'].concat(colors)} defaultValue={edit.color||'Any'}/>
+  <Field label="Arrangement" name="arrangement" options={['Any'].concat(places)} defaultValue={edit.arrangement||'Any'} wide/>
+  <div className="field wide"><span className="field-label">Preview image (max 5 MB)</span><label className="dropzone">{url?<img src={url} alt="Preview"/>:<span><UploadIcon size={22}/>Click to choose an image</span>}<input type="file" accept="image/*" onChange={pickFile} hidden/></label></div>
+  <p className="muted hint">Pick "Any" to use the image for every color or arrangement of that shape. The most specific match is shown first.</p>
+  <div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save preview'}</button><button type="button" className="btn btn-outline-green" onClick={onCancel}>Cancel</button></div>
+ </form>;
+}
+
+function FlowerOptionsAdmin({options,attrs,previews,reload,setNotice}){
+ const [tab,setTab]=useState('shape');
+ const [edit,setEdit]=useState(null);
+ const [busy,setBusy]=useState(false);
+ const tabs=[['shape','Flower shape'],['color','Flower color'],['arrangement','Arrangement'],['tiers','Quantity tiers'],['ribbon','Ribbon'],['previews','Preview images']];
+ const singular={shape:'shape',color:'color',arrangement:'arrangement',tiers:'tier',ribbon:'ribbon option',previews:'preview image'};
+ const isAttr=['shape','color','arrangement'].includes(tab);
+ const attrList=k=>attrs.filter(a=>a.kind===k).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
+ const optList=cat=>options.filter(o=>o.category===cat);
+ const nm=k=>attrList(k).filter(a=>a.is_active!==false).map(a=>a.name);
+ const counts={shape:attrList('shape').length,color:attrList('color').length,arrangement:attrList('arrangement').length,tiers:optList('Dried Flowers').length,ribbon:optList('Ribbon').length,previews:previews.length};
+
+ async function run(fn,okMsg){
+  setBusy(true);
+  try{
+   const err=await fn();
+   if(err){const m=err.message||String(err);setNotice(/duplicate|unique/i.test(m)?'That entry already exists.':m);return false;}
+   await reload();setNotice(okMsg);return true;
+  }catch(ex){setNotice(ex.message||'Something went wrong.');return false;}
+  finally{setBusy(false);}
+ }
+
+ async function saveAttr(e){
+  e.preventDefault();
+  const fd=new FormData(e.currentTarget);const name=(fd.get('name')||'').trim();const active=fd.get('active')==='on';
+  if(!name){setNotice('Please enter a name.');return;}
+  if(attrList(tab).some(a=>a.id!==edit.id&&a.name.toLowerCase()===name.toLowerCase())){setNotice('That '+singular[tab]+' already exists.');return;}
+  const ok=await run(async()=>{
+   if(edit.id){
+    const {error}=await supabase.from('flower_attributes').update({name,is_active:active}).eq('id',edit.id);if(error)return error;
+    if(edit.name!==name){const {error:e2}=await supabase.from('flower_previews').update({[tab]:name}).eq(tab,edit.name);if(e2)return e2;}
+    return null;
+   }
+   const max=Math.max(0,...attrList(tab).map(a=>a.sort_order||0));
+   const {error}=await supabase.from('flower_attributes').insert({kind:tab,name,is_active:active,sort_order:max+1});return error;
+  },'Saved.');
+  if(ok)setEdit(null);
+ }
+ async function delAttr(a){
+  if(!confirm('Delete "'+a.name+'"? Preview images that use it will be removed too.'))return;
+  await run(async()=>{
+   const r1=await supabase.from('flower_previews').delete().eq(a.kind,a.name);if(r1.error)return r1.error;
+   const r2=await supabase.from('flower_attributes').delete().eq('id',a.id);return r2.error;
+  },'Deleted.');
+ }
+
+ async function saveOpt(e){
+  e.preventDefault();
+  const fd=new FormData(e.currentTarget);const name=(fd.get('title')||'').trim();const price=Number(fd.get('price'));
+  if(!name){setNotice('Please enter a title.');return;}
+  if(!Number.isFinite(price)||price<0){setNotice('Enter a valid price of 0 or more.');return;}
+  const row={category:tab==='tiers'?'Dried Flowers':'Ribbon',name,description:(fd.get('subtitle')||'').trim(),price,is_in_stock:fd.get('stock')!=='Out of stock',is_active:fd.get('active')==='on'};
+  const ok=await run(async()=>{
+   const r=edit.id?await supabase.from('customization_options').update(row).eq('id',edit.id):await supabase.from('customization_options').insert(row);return r.error;
+  },'Saved.');
+  if(ok)setEdit(null);
+ }
+ async function delOpt(o){
+  if(!confirm('Delete "'+o.name+'"?'))return;
+  await run(async()=>{const r=await supabase.from('customization_options').delete().eq('id',o.id);return r.error;},'Deleted.');
+ }
+ async function toggleStock(o){
+  await run(async()=>{const r=await supabase.from('customization_options').update({is_in_stock:o.is_in_stock===false}).eq('id',o.id);return r.error;},'Stock updated.');
+ }
+
+ async function savePreview({shape,color,arrangement,file}){
+  if(!shape){setNotice('Add a flower shape first.');return;}
+  if(!file&&!edit.image_url){setNotice('Please choose an image.');return;}
+  if(file&&!file.type.startsWith('image/')){setNotice('That file is not an image.');return;}
+  if(file&&file.size>5*1024*1024){setNotice('Image must be 5 MB or smaller.');return;}
+  const ok=await run(async()=>{
+   let url=edit.image_url||'';
+   if(file){
+    const path='previews/'+Date.now()+'-'+file.name.replace(/[^a-zA-Z0-9.-]/g,'-');
+    const {error:ue}=await supabase.storage.from('bouquet-images').upload(path,file,{upsert:true});if(ue)return ue;
+    url=supabase.storage.from('bouquet-images').getPublicUrl(path).data.publicUrl;
+   }
+   const row={shape,color,arrangement,image_url:url};
+   if(edit.id){const {error}=await supabase.from('flower_previews').update(row).eq('id',edit.id);return error;}
+   const {error}=await supabase.from('flower_previews').upsert(row,{onConflict:'shape,color,arrangement'});return error;
+  },'Preview saved.');
+  if(ok)setEdit(null);
+ }
+ async function delPreview(p){
+  if(!confirm('Delete this preview image?'))return;
+  await run(async()=>{const r=await supabase.from('flower_previews').delete().eq('id',p.id);return r.error;},'Deleted.');
+ }
+
+ const label=p=>[p.shape,p.color||'Any color',p.arrangement||'Any arrangement'].join(' · ');
+ const optRows=tab==='tiers'?optList('Dried Flowers'):optList('Ribbon');
+ const cancelBtn=<button type="button" className="btn btn-outline-green" onClick={()=>setEdit(null)}>Cancel</button>;
+
+ return <>
+  <div className="admin-heading"><div><h1>Flower customization</h1><p>Manage what customers can choose on the Build a bouquet page.</p></div></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar">
+    <div className="filter-pills">{tabs.map(([k,l])=><button key={k} className={tab===k?'selected':''} onClick={()=>{setTab(k);setEdit(null);}}>{l}<span className="pill-count">{counts[k]}</span></button>)}</div>
+    <button className="btn btn-green" onClick={()=>setEdit({})}><Plus size={16}/> Add {singular[tab]}</button>
+   </div>
+
+   {isAttr&&(attrList(tab).length?attrList(tab).map(a=><div className="manage-row" key={a.id}><div className="grow"><b>{a.name}</b><small>{singular[tab]} option</small></div><span className={'status '+(a.is_active!==false?'approved':'disapproved')}>{a.is_active!==false?'Visible':'Hidden'}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(a)}>Edit</button><button className="icon-btn danger" onClick={()=>delAttr(a)} title="Delete"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><Flower2 size={28}/><h3>Nothing here yet</h3><p>Add your first {singular[tab]}.</p></div>)}
+
+   {(tab==='tiers'||tab==='ribbon')&&(optRows.length?optRows.map(o=><div className="manage-row" key={o.id}><div className="grow"><b>{o.name}</b><small>{o.description||'No subtitle'}{o.is_active===false?' · Hidden':''}</small></div><b>{money(o.price)}</b><button className={'status stock '+(o.is_in_stock===false?'disapproved':'approved')} onClick={()=>toggleStock(o)} title="Click to toggle stock">{o.is_in_stock===false?'Out of stock':'In stock'}</button><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(o)}>Edit</button><button className="icon-btn danger" onClick={()=>delOpt(o)} title="Delete"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><SlidersHorizontal size={28}/><h3>Nothing here yet</h3><p>Add your first {singular[tab]}.</p></div>)}
+
+   {tab==='previews'&&(previews.length?<div className="preview-grid">{previews.map(p=><div className="preview-card" key={p.id}><img src={p.image_url} alt={label(p)}/><div className="meta"><b>{p.shape}</b><small>{p.color||'Any color'} · {p.arrangement||'Any arrangement'}</small></div><div className="actions"><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(p)}>Edit</button><button className="icon-btn danger" onClick={()=>delPreview(p)} title="Delete"><Trash2 size={16}/></button></div></div>)}</div>:<div className="empty-state compact"><UploadIcon size={28}/><h3>No preview images yet</h3><p>Upload a photo for a flower combination to show it on the live summary card.</p></div>)}
+  </div>
+
+  {edit&&<Modal title={(edit.id?'Edit ':'Add ')+singular[tab]} close={()=>setEdit(null)}>
+   {isAttr&&<form className="form-grid" onSubmit={saveAttr}><Field label="Name" name="name" wide defaultValue={edit.name||''} placeholder={tab==='shape'?'e.g. Rose':tab==='color'?'e.g. Cream':'e.g. Center'}/><label className="checkline"><input type="checkbox" name="active" defaultChecked={edit.is_active!==false}/> Visible to customers</label><div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save'}</button>{cancelBtn}</div></form>}
+   {(tab==='tiers'||tab==='ribbon')&&<form className="form-grid" onSubmit={saveOpt}><Field label="Title" name="title" required wide defaultValue={edit.name||''} placeholder={tab==='tiers'?'6 pieces – Roses':'Satin ribbon'}/><Field label="Subtitle" name="subtitle" wide defaultValue={edit.description||''} placeholder="Short description shown under the title"/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={edit.price===undefined?'':edit.price}/><Field label="Stock availability" name="stock" options={['In stock','Out of stock']} defaultValue={edit.is_in_stock===false?'Out of stock':'In stock'}/><label className="checkline"><input type="checkbox" name="active" defaultChecked={edit.is_active!==false}/> Visible to customers</label><div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save'}</button>{cancelBtn}</div></form>}
+   {tab==='previews'&&<PreviewForm edit={edit} shapes={nm('shape')} colors={nm('color')} places={nm('arrangement')} busy={busy} onSave={savePreview} onCancel={()=>setEdit(null)}/>}
+  </Modal>}
+ </>;
+}
+
 function Modal({title,close,children}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><div className="modal-card"><div className="modal-heading"><h3>{title}</h3><button className="icon-btn" onClick={close}><X size={18}/></button></div>{children}</div></div>}
 function ProductCarousel({products}){
  const ref=useRef(null);
