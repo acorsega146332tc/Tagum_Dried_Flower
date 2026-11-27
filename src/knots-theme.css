@@ -419,3 +419,20 @@ p{color:#6b6661;font-size:1rem}
   .inbox:not(.has-selected) .inbox-pane{display:none}
   .inbox-back{display:inline-flex}
 }
+
+
+/* ORDRI-CHAT-EMOJI */
+.msg-row{display:flex;align-items:center;gap:6px}
+.msg.me .msg-row{flex-direction:row-reverse}
+.like-btn{border:0;background:none;color:var(--muted);font-size:15px;line-height:1;padding:4px;opacity:.45;transition:opacity .15s,color .15s,transform .15s;font-family:inherit}
+.msg:hover .like-btn,.like-btn.on{opacity:1}
+.like-btn.on{color:#c9847d}
+.like-btn:hover{transform:scale(1.15)}
+.liked-tag{color:#c9847d;font-size:14px;line-height:1}
+.msg-composer-wrap{position:relative}
+.emoji-toggle{width:38px;height:38px;flex:none;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:19px;line-height:1;display:grid;place-items:center;font-family:inherit}
+.emoji-toggle:hover{border-color:var(--ink)}
+.emoji-panel{position:absolute;left:10px;bottom:calc(100% + 4px);z-index:5;background:#fff;border:1px solid var(--line);box-shadow:0 8px 24px #0000001a;padding:6px;display:grid;grid-template-columns:repeat(8,34px);gap:2px}
+.emoji-panel button{width:34px;height:34px;border:0;background:none;font-size:19px;line-height:1;display:grid;place-items:center}
+.emoji-panel button:hover{background:var(--sage)}
+@media(max-width:420px){.emoji-panel{grid-template-columns:repeat(6,34px)}}

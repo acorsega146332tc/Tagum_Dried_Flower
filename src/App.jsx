@@ -164,18 +164,29 @@ const QUICK_REPLIES=[
 ];
 const fmtTime=iso=>new Date(iso).toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'});
 const fmtWhen=iso=>{const d=new Date(iso);return d.toDateString()===new Date().toDateString()?fmtTime(iso):d.toLocaleDateString('en-PH',{month:'short',day:'numeric'});};
-const mergeMsgs=(prev,incoming)=>{const seen=new Set(prev.map(x=>x.id));return [...incoming.filter(x=>!seen.has(x.id)),...prev].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));};
+const mergeMsgs=(prev,incoming)=>{const map=new Map(prev.map(x=>[x.id,x]));incoming.forEach(x=>map.set(x.id,{...map.get(x.id),...x}));return [...map.values()].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));};
 
-function MessageList({messages,meRole}){
+function MessageList({messages,meRole,onLike}){
  const box=useRef(null);
  useEffect(()=>{if(box.current)box.current.scrollTop=box.current.scrollHeight;},[messages.length]);
- return <div className="msg-list" ref={box}>{messages.length===0&&<p className="msg-empty">No messages yet. Say hello!</p>}{messages.map(m=><div key={m.id} className={'msg '+(m.sender_role===meRole?'me':'them')}><div className="msg-bubble">{m.body}</div><small>{fmtTime(m.created_at)}</small></div>)}</div>;
+ return <div className="msg-list" ref={box}>{messages.length===0&&<p className="msg-empty">No messages yet. Say hello!</p>}{messages.map(m=>{const mine=m.sender_role===meRole;return <div key={m.id} className={'msg '+(mine?'me':'them')}><div className="msg-row"><div className="msg-bubble">{m.body}</div>{!mine&&onLike&&<button type="button" className={'like-btn'+(m.is_liked?' on':'')} onClick={()=>onLike(m.id)} aria-label={m.is_liked?'Remove like':'Like message'} title={m.is_liked?'Unlike':'Like'}>{m.is_liked?'❤':'♡'}</button>}{mine&&m.is_liked&&<span className="liked-tag" title="Liked">❤</span>}</div><small>{fmtTime(m.created_at)}</small></div>;})}</div>;
 }
+const EMOJIS=['😊','😀','😍','🥰','😂','😉','🙏','👍','👏','🎉','❤️','💐','🌸','🌷','🌹','🌻','🌼','🌿','✨','🎁','😢','😮','🙌','👌'];
 function MsgComposer({onSend,placeholder}){
  const [text,setText]=useState('');
  const [busy,setBusy]=useState(false);
- const send=async()=>{const body=text.trim();if(!body||busy)return;setBusy(true);const ok=await onSend(body);if(ok)setText('');setBusy(false);};
- return <div className="msg-composer"><textarea rows="1" value={text} maxLength={2000} placeholder={placeholder} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}}/><button className="btn btn-green btn-sm" disabled={!text.trim()||busy} onClick={send}>Send</button></div>;
+ const [picker,setPicker]=useState(false);
+ const ta=useRef(null);
+ const send=async()=>{const body=text.trim();if(!body||busy)return;setBusy(true);const ok=await onSend(body);if(ok){setText('');setPicker(false);}setBusy(false);};
+ const addEmoji=e=>{const el=ta.current;const s=el?el.selectionStart:text.length;const en=el?el.selectionEnd:text.length;const next=(text.slice(0,s)+e+text.slice(en)).slice(0,2000);setText(next);setTimeout(()=>{if(el){el.focus();const p=s+e.length;el.setSelectionRange(p,p);}},0);};
+ return <div className="msg-composer-wrap">
+  {picker&&<div className="emoji-panel">{EMOJIS.map(e=><button type="button" key={e} onClick={()=>addEmoji(e)}>{e}</button>)}</div>}
+  <div className="msg-composer">
+   <button type="button" className="emoji-toggle" onClick={()=>setPicker(p=>!p)} aria-label="Emoji" title="Emoji">☺</button>
+   <textarea ref={ta} rows="1" value={text} maxLength={2000} placeholder={placeholder} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}}/>
+   <button className="btn btn-green btn-sm" disabled={!text.trim()||busy} onClick={send}>Send</button>
+  </div>
+ </div>;
 }
 
 function LiveChat({session,onBack}){
@@ -190,8 +201,8 @@ function LiveChat({session,onBack}){
    if(!alive)return;
    if(e||!t){setError((e&&e.message)||'Could not open the chat.');return;}
    setThread(t);
-   channel=supabase.channel('chat-'+t.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+t.id},payload=>{
-    const m=payload.new;if(!alive)return;
+   channel=supabase.channel('chat-'+t.id).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+t.id},payload=>{
+    const m=payload.new;if(!alive||!m||!m.id)return;
     setMessages(prev=>mergeMsgs(prev,[m]));
     if(m.sender_role==='admin')supabase.rpc('mark_chat_read',{p_thread:t.id}).then(()=>{});
    }).subscribe();
@@ -207,10 +218,11 @@ function LiveChat({session,onBack}){
   if(e){setError(e.message);return false;}
   setError('');setMessages(prev=>mergeMsgs(prev,[data]));return true;
  };
+ const like=async id=>{const {data,error:e}=await supabase.rpc('toggle_chat_like',{p_message:id});if(e){setError(e.message);return;}if(data)setMessages(prev=>mergeMsgs(prev,[data]));};
  return <div className="live-chat">
   <div className="live-sub"><button className="text-link" onClick={onBack}>&larr; FAQs</button><small>Direct message to the shop owner</small></div>
   {error&&<div className="field-error" style={{padding:'8px 14px'}}>{error}</div>}
-  <MessageList messages={messages} meRole="customer"/>
+  <MessageList messages={messages} meRole="customer" onLike={like}/>
   <MsgComposer onSend={send} placeholder={thread?'Type your message...':'Connecting...'}/>
  </div>;
 }
@@ -544,8 +556,8 @@ function InboxAdmin({threads,session}){
   if(!selectedId)return;
   let alive=true;
   const markRead=()=>supabase.rpc('mark_chat_read',{p_thread:selectedId}).then(()=>{});
-  const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},p=>{
-   const m=p.new;if(!alive)return;
+  const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},p=>{
+   const m=p.new;if(!alive||!m||!m.id)return;
    setMessages(prev=>mergeMsgs(prev,[m]));
    if(m.sender_role==='customer')markRead();
   }).subscribe();
@@ -558,6 +570,7 @@ function InboxAdmin({threads,session}){
   if(e){setError(e.message);return false;}
   setError('');setMessages(prev=>mergeMsgs(prev,[data]));return true;
  };
+ const like=async id=>{const {data,error:e}=await supabase.rpc('toggle_chat_like',{p_message:id});if(e){setError(e.message);return;}if(data)setMessages(prev=>mergeMsgs(prev,[data]));};
  const totalUnread=threads.reduce((s,t)=>s+(t.admin_unread||0),0);
  return <>
   <div className="admin-heading"><div><h1>Customer inbox</h1><p>Live conversations with logged-in customers.</p></div></div>
@@ -572,7 +585,7 @@ function InboxAdmin({threads,session}){
      {selected?<>
       <div className="inbox-head"><button className="text-link inbox-back" onClick={()=>setSelectedId(null)}>&larr; All chats</button><div><b>{(selected.customer&&selected.customer.full_name)||'Customer'}</b><small>{(selected.customer&&selected.customer.mobile_number)||'No mobile number'}</small></div></div>
       {error&&<div className="field-error" style={{padding:'8px 16px'}}>{error}</div>}
-      <MessageList messages={messages} meRole="admin"/>
+      <MessageList messages={messages} meRole="admin" onLike={like}/>
       <MsgComposer onSend={reply} placeholder="Reply to customer..."/>
      </>:<div className="empty-state compact inbox-empty"><MessageCircle size={28}/><h3>Select a conversation</h3><p>Choose a customer on the left to read and reply.</p></div>}
     </div>

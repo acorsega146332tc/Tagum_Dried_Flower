@@ -1,0 +1,742 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { Upload as UploadIcon } from 'lucide-react';
+import { Flower2, Menu, X, ShoppingBag, UserRound, LogOut, LayoutDashboard, Package, ClipboardList, SlidersHorizontal, MessageCircle, Bell, Search, Plus, Minus, Trash2, Check, XCircle, Leaf, ArrowRight, Heart, Settings, RefreshCw, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
+
+const money = n => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:2}).format(Number(n||0));
+const occasions = ['All bouquets','Birthday','Anniversary',"Valentine's Day", "Mother's Day", "Father's Day", 'Graduation','Funeral'];
+const demoProducts = [
+ {id:'demo1',name:'Peach ReveRie',description:'Peach roses and soft dried blooms wrapped with care.',category:'Birthday',price:1250,image_url:'https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo2',name:'Rose Blush',description:'A gentle blush-toned bouquet for meaningful moments.',category:'Anniversary',price:1450,image_url:'https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo3',name:'Ivory Garden',description:'Cream and white blooms in a timeless arrangement.',category:'Wedding',price:1800,image_url:'https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo4',name:'Autumn Meadow',description:'Warm seasonal tones with preserved dried flowers.',category:'Birthday',price:1350,image_url:'https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=900&q=85',is_available:true}
+];
+const defaultOptions = [
+ {id:'d1',category:'Dried Flowers',name:'6 pieces – Roses',description:'Rose shape · assorted colors',price:300,is_active:true},
+ {id:'d2',category:'Dried Flowers',name:'8 pieces – Roses',description:'Rose shape · assorted colors',price:350,is_active:true},
+ {id:'d3',category:'Dried Flowers',name:'12 pieces – Roses',description:'Rose shape · assorted colors',price:400,is_active:true},
+ {id:'r1',category:'Ribbon',name:'Satin ribbon',description:'Choose color and thickness in your request',price:30,is_active:true},
+ {id:'w1',category:'Wrapper',name:'Classic wrapper',description:'Plastic or newspaper style',price:25,is_active:true},
+ {id:'a1',category:'Add-ons',name:'Message card',description:'A short personal note',price:20,is_active:true}
+];
+const defaultFaqs = [
+ {id:'f1',category:'Product Menu',question:'What bouquets do you offer?',answer:'We offer dried flower arrangements for special occasions and wedding bouquets. Browse the catalog to see available designs.'},
+ {id:'f2',category:'Shop Availability',question:'Are you accepting orders?',answer:'Please check the shop availability notice on the website. The status is updated by the shop owner.'},
+ {id:'f3',category:'Price Range',question:'How can I check the price?',answer:'Each bouquet displays its listed price. Customized bouquets show an estimated total based on the selected components.'},
+ {id:'f4',category:'Bouquet Customization',question:'Can I customize a bouquet?',answer:'Yes. Choose from dried flowers, ribbon, wrapper, and add-ons, then describe your preferred colors and arrangement.'},
+ {id:'f5',category:'Ordering Process',question:'How do I place an order?',answer:'Browse a bouquet or build a custom one, review your order summary, and submit it for the owner’s approval.'},
+ {id:'f6',category:'Contact Information',question:'How can I contact the shop?',answer:'After an order is approved, the website will show the shop owner’s contact details and shop address.'}
+];
+
+// Turns cryptic auth failures (like "Failed to fetch") into actionable messages.
+function friendlyAuthError(error){
+ const msg=error?.message||'';
+ if(/failed to fetch|networkerror|fetch failed|load failed|network request failed/i.test(msg))return 'Could not reach the server. Please check your internet connection, refresh the page, and try again.';
+ if(/invalid login credentials/i.test(msg))return 'Incorrect email or password.';
+ if(/email not confirmed/i.test(msg))return 'Please confirm your email address before logging in.';
+ if(/already registered/i.test(msg))return 'An account with this email already exists. Try logging in instead.';
+ if(/password should be at least/i.test(msg))return 'Password must be at least 6 characters long.';
+ return msg||'Something went wrong. Please try again.';
+}
+
+// Admin workspace pages (rendered inside the sidebar shell) plus a friendly
+// order-type label used across the storefront and the admin order tables.
+const PH_MOBILE='(0|\\+63)9[0-9 \\-]{9,12}';
+const adminPages=['inbox','admin','admin-orders','customers','products','options','flower-options','faqs','settings'];
+const defaultFlowerAttrs=[['shape',['Rose','Sunflower','Tulip']],['color',['Cream','Blush','Terracotta','Yellow','White','Mixed']],['arrangement',['Center','Far left','Far right']]].flatMap(([kind,names])=>names.map((name,i)=>({id:kind+i,kind,name,is_active:true,sort_order:i})));
+// Most specific preview wins: shape+color+arrangement -> shape+color -> shape+arrangement -> shape
+const findPreview=(previews,f)=>{const m=(s,c,a)=>previews.find(p=>p.shape===s&&(p.color||'')===c&&(p.arrangement||'')===a);return m(f.shape,f.color,f.placement)||m(f.shape,f.color,'')||m(f.shape,'',f.placement)||m(f.shape,'','')||null;};
+const safeUrl=u=>{const s=(u||'').trim();return /^https?:[/][/]/i.test(s)?s:null;};
+function OrderExtras({order}){const ev=order.event_details||{};const keys=Object.keys(ev).filter(k=>ev[k]);return <>{keys.length>0&&<><h6>Wedding details</h6>{keys.map(k=><p key={k}><b>{k}:</b> {String(ev[k])}</p>)}</>}{(order.order_items||[]).filter(i=>i.customization_details?.flower).map(i=>{const d=i.customization_details;return <p key={i.id}><b>{i.item_name}:</b> {d.flower.shape}, {d.flower.color}, {d.flower.placement}{Object.entries(d).filter(([k])=>k!=='flower').map(([k,v])=>' · '+k+': '+(v?.name)).join('')}</p>;})}</>;}
+const orderType=t=>{if(!t)return '—';const s=t.replace('_',' ');return s.charAt(0).toUpperCase()+s.slice(1);};
+
+function App(){
+ const [session,setSession]=useState(null), [profile,setProfile]=useState(null), [loading,setLoading]=useState(true);
+ const [page,setPage]=useState('home'), [authMode,setAuthMode]=useState('login'), [notice,setNotice]=useState('');
+ const [products,setProducts]=useState(demoProducts), [options,setOptions]=useState(defaultOptions), [faqs,setFaqs]=useState(defaultFaqs), [settings,setSettings]=useState({accepting_orders:true,shop_name:'Tagum Dried Flower',contact_number:'',facebook_url:'',address:'Quezon Street, Barangay Magugpo Poblacion, Tagum City, Davao del Norte'});
+ const [orders,setOrders]=useState([]), [notifications,setNotifications]=useState([]), [category,setCategory]=useState('All bouquets'), [search,setSearch]=useState(''), [cart,setCart]=useState([]), [chatOpen,setChatOpen]=useState(false), [chatAnswer,setChatAnswer]=useState('');
+ const [mobileNav,setMobileNav]=useState(false), [selectedOrder,setSelectedOrder]=useState(null), [editProduct,setEditProduct]=useState(null), [editOption,setEditOption]=useState(null), [editFaq,setEditFaq]=useState(null), [authError,setAuthError]=useState(''), [customers,setCustomers]=useState([]);
+ const isAdmin=profile?.role==='admin';
+ const [threads,setThreads]=useState([]);
+ const inboxUnread=threads.reduce((s,t)=>s+(t.admin_unread||0),0);
+ useEffect(()=>{
+  if(!isAdmin||!supabase)return;
+  let alive=true;
+  const load=async()=>{const {data}=await supabase.from('chat_threads').select('*,customer:profiles!chat_threads_customer_id_fkey(full_name,mobile_number)').not('last_message_preview','is',null).order('last_message_at',{ascending:false});if(alive&&data)setThreads(data);};
+  load();
+  const ch=supabase.channel('admin-inbox').on('postgres_changes',{event:'*',schema:'public',table:'chat_threads'},()=>{load();}).subscribe();
+  return()=>{alive=false;supabase.removeChannel(ch);};
+ },[isAdmin]);
+ const [flowerAttrs,setFlowerAttrs]=useState(defaultFlowerAttrs), [flowerPreviews,setFlowerPreviews]=useState([]);
+ useEffect(()=>{ if(isSupabaseConfigured) loadData(); },[]);
+ const pendingOrders=orders.filter(o=>o.status==='pending').length;
+ const inAdmin=isAdmin&&adminPages.includes(page);
+ useEffect(()=>{ if(!isSupabaseConfigured){setLoading(false);return;} supabase.auth.getSession().then(({data})=>setSession(data.session)).finally(()=>setLoading(false)); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);}); return ()=>subscription.unsubscribe(); },[]);
+ useEffect(()=>{ if(!session){setProfile(null);setOrders([]);setNotifications([]);return;} loadProfile(); },[session?.user?.id]);
+ useEffect(()=>{ if(session && profile) loadData(); },[session?.user?.id,profile?.role]);
+ useEffect(()=>{ if(!isAdmin&&adminPages.includes(page))setPage('home'); },[isAdmin,page]);
+ useEffect(()=>{ if(isAdmin&&['customize','wedding','summary','orders'].includes(page))setPage('admin'); },[isAdmin,page]);
+ useEffect(()=>{ if(session&&profile&&page==='auth')setPage(profile.role==='admin'?'admin':'home'); },[session,profile,page]);
+ async function loadProfile(){ const {data,error}=await supabase.from('profiles').select('*').eq('id',session.user.id).single(); if(error){setNotice('Your profile is not ready. Please contact the administrator.');return;} setProfile(data); }
+ async function loadFlowerData(){
+   const [{data:a,error:ea},{data:pv,error:ep}]=await Promise.all([supabase.from('flower_attributes').select('*').order('sort_order'),supabase.from('flower_previews').select('*').order('created_at',{ascending:false})]);
+   if(!ea&&a&&a.length)setFlowerAttrs(a); if(!ep&&pv)setFlowerPreviews(pv);
+ }
+ async function loadData(){
+   await loadFlowerData();
+   const [{data:p},{data:o},{data:s},{data:f},{data:ord},{data:n}] = await Promise.all([
+    supabase.from('products').select('*').order('created_at',{ascending:false}),supabase.from('customization_options').select('*').order('category'),supabase.from('shop_settings').select('*').eq('id',1).maybeSingle(),supabase.from('chatbot_faqs').select('*').order('created_at'),supabase.from('orders').select('*,order_items(*),customer:profiles!orders_customer_id_fkey(full_name,mobile_number)').order('created_at',{ascending:false}),supabase.from('notifications').select('*').order('created_at',{ascending:false})
+   ]);
+   if(p) setProducts(p); if(o) setOptions(o); if(s) setSettings(s); if(f) setFaqs(f); if(ord) setOrders(ord); if(n) setNotifications(n);
+   if(isAdmin){const {data:cu}=await supabase.from('profiles').select('*').order('created_at',{ascending:false});if(cu)setCustomers(cu);}
+ }
+ async function signIn(e){e.preventDefault();setAuthError('');const fd=new FormData(e.currentTarget);try{const {error}=await supabase.auth.signInWithPassword({email:fd.get('email'),password:fd.get('password')});if(error)setAuthError(friendlyAuthError(error));}catch(err){setAuthError(friendlyAuthError(err));}}
+ async function register(e){e.preventDefault();setAuthError('');const fd=new FormData(e.currentTarget);if(fd.get('password')!==fd.get('confirm'))return setAuthError('Passwords do not match.');try{const {data,error}=await supabase.auth.signUp({email:fd.get('email'),password:fd.get('password'),options:{data:{full_name:fd.get('name'),mobile_number:fd.get('mobile'),facebook_url:fd.get('facebook')}}});if(error)return setAuthError(friendlyAuthError(error));setNotice(data.session?'Account created. You can now place orders.':'Account created. Check your email to confirm your account.');setAuthMode('login');}catch(err){setAuthError(friendlyAuthError(err));}}
+ async function signOut(){await supabase.auth.signOut();setCart([]);setPage('home');}
+ async function refresh(){await loadData();setNotice('Information refreshed.');}
+ const visibleProducts=useMemo(()=>products.filter(p=>p.is_available!==false&&(category==='All bouquets'||p.category===category)&&(`${p.name} ${p.description||''}`).toLowerCase().includes(search.toLowerCase())),[products,category,search]);
+ const cartTotal=cart.reduce((sum,item)=>sum+item.unit_price*item.quantity,0);
+ function addToCart(item){if(isAdmin){setNotice('Admin accounts cannot place orders from their own shop.');return;}setCart(prev=>{const found=prev.find(x=>x.key===item.key);return found?prev.map(x=>x.key===item.key?{...x,quantity:x.quantity+1}:x):[...prev,{...item,quantity:1}]});setNotice('Added to your order summary.');}
+ function updateQty(key,delta){setCart(prev=>prev.map(x=>x.key===key?{...x,quantity:Math.max(1,x.quantity+delta)}:x));}
+ async function submitOrder(e){e.preventDefault();if(isAdmin){setNotice('Admin accounts cannot place orders from their own shop.');return;}if(!session){setNotice('Please log in before submitting an order.');setPage('auth');return;}if(!settings.accepting_orders){setNotice('The shop is currently not accepting new orders.');return;}if(!cart.length){setNotice('Please add a bouquet before submitting.');return;}
+   const fd=new FormData(e.currentTarget);const eventDetails=cart.find(x=>x.type==='wedding')?.details||{};
+   const rpcItems=cart.map(x=>({type:x.type,product_id:x.product_id||null,quantity:x.quantity,details:x.details||{}}));const {error}=await supabase.rpc('place_order',{p_items:rpcItems,p_note:fd.get('note')||'',p_event_details:eventDetails});if(error){setNotice(error.message);return;}
+   
+   
+   setCart([]);setNotice('Your order has been received by Tagum Dried Flower Shop. Please stay tuned for the owner’s response.');setPage('orders');await loadData();
+ }
+ async function saveProduct(e){e.preventDefault();const fd=new FormData(e.currentTarget);const file=fd.get('image_file');const hasFile=file&&file.size>0;const uploaded=hasFile?await uploadProductImage(file):null;if(hasFile&&!uploaded)return;const row={name:fd.get('name'),description:fd.get('description'),category:fd.get('category'),price:Number(fd.get('price')),image_url:uploaded||fd.get('image_url'),is_available:fd.get('available')==='on'};let result=editProduct?.id?await supabase.from('products').update(row).eq('id',editProduct.id):await supabase.from('products').insert(row);if(result.error){setNotice(result.error.message);return;}setEditProduct(null);await loadData();setNotice('Bouquet saved.');}
+ async function uploadProductImage(file){if(!file)return null;if(file.size>5*1024*1024){setNotice('Image must be 5 MB or smaller.');return null;}const path=`${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g,'-')}`;const {error}=await supabase.storage.from('bouquet-images').upload(path,file,{upsert:true});if(error){setNotice(error.message);return null;}return supabase.storage.from('bouquet-images').getPublicUrl(path).data.publicUrl;}
+ async function deleteProduct(id){if(!confirm('Delete this bouquet?'))return;const {error}=await supabase.from('products').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('Bouquet deleted.');}}
+ async function saveOption(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={category:fd.get('category'),name:fd.get('name'),description:fd.get('description'),price:Number(fd.get('price')),is_active:fd.get('active')==='on'};const r=editOption?.id?await supabase.from('customization_options').update(row).eq('id',editOption.id):await supabase.from('customization_options').insert(row);if(r.error){setNotice(r.error.message);return;}setEditOption(null);await loadData();}
+ async function saveFaq(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={category:fd.get('category'),question:fd.get('question'),answer:fd.get('answer'),is_active:fd.get('active')==='on'};const r=editFaq?.id?await supabase.from('chatbot_faqs').update(row).eq('id',editFaq.id):await supabase.from('chatbot_faqs').insert(row);if(r.error){setNotice(r.error.message);return;}setEditFaq(null);await loadData();}
+ async function decideOrder(order,status){const {error}=await supabase.from('orders').update({status}).eq('id',order.id);if(error){setNotice(error.message);return;}await loadData();setSelectedOrder(null);setNotice(`Order ${status}. Customer notification has been created.`);}
+ async function setAvailability(value){const {error}=await supabase.from('shop_settings').update({accepting_orders:value,updated_at:new Date().toISOString()}).eq('id',1);if(error)setNotice(error.message);else{setSettings(s=>({...s,accepting_orders:value}));setNotice('Shop availability updated.');}}
+ async function markRead(id){await supabase.from('notifications').update({is_read:true}).eq('id',id);await loadData();}
+ async function saveSettings(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={shop_name:(fd.get('shop_name')||'').trim()||settings.shop_name,contact_number:(fd.get('contact_number')||'').trim(),facebook_url:(fd.get('facebook_url')||'').trim(),address:(fd.get('address')||'').trim()||settings.address,updated_at:new Date().toISOString()};const {error}=await supabase.from('shop_settings').update(row).eq('id',1);if(error){setNotice(error.message);return;}setSettings(s=>({...s,...row}));setNotice('Shop settings saved.');}
+ async function deleteOption(id){if(!confirm('Delete this customization option?'))return;const {error}=await supabase.from('customization_options').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('Option deleted.');}}
+ async function deleteFaq(id){if(!confirm('Delete this FAQ question?'))return;const {error}=await supabase.from('chatbot_faqs').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('FAQ deleted.');}}
+ const nav=(target,label,Icon)=> <button className={`nav-link ${page===target?'active':''}`} onClick={()=>{setPage(target);setMobileNav(false);}}><Icon size={17}/><span>{label}</span></button>;
+ if(loading)return <div className="loading-screen"><Flower2 size={34}/><p>Preparing something lovely...</p></div>;
+ if(!isSupabaseConfigured)return <SetupScreen/>;
+ return <div className={'app-shell'+(isAdmin?' is-admin':'')}>
+  <div className="announce"><span>{settings.accepting_orders?'Handmade dried flower bouquets · Tagum City, Davao del Norte':'New orders are temporarily paused'}</span></div>
+  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><span className="brand-mark"><Flower2 size={23}/></span><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('wedding','Weddings',Heart)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{!isAdmin&&<button className="icon-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/></button>}{session?<><button className="user-chip" onClick={()=>setPage(isAdmin?'admin':'orders')}><UserRound size={16}/><span>{profile?.full_name?.split(' ')[0]||'Account'}</span></button><button className="icon-btn" onClick={signOut} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
+  {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('wedding','Weddings',Heart)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{!isAdmin&&nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
+  {notice&&<div className="notice container"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
+  <main>{isAdmin&&!inAdmin&&<div className="admin-banner">You are viewing the storefront as the shop owner. Ordering is disabled for admin accounts.</div>}
+   {page==='home'&&<HomePage setPage={setPage} products={products} accepting={settings.accepting_orders} chatOpen={chatOpen} setChatOpen={setChatOpen} faqs={faqs} chatAnswer={chatAnswer} setChatAnswer={setChatAnswer}/>}
+   {page==='auth'&&<AuthPage mode={authMode} setMode={setAuthMode} signIn={signIn} register={register} error={authError}/>}
+   {page==='catalog'&&<CatalogPage products={visibleProducts} category={category} setCategory={setCategory} search={search} setSearch={setSearch} addToCart={addToCart} setPage={setPage} accepting={settings.accepting_orders}/>}
+   {page==='wedding'&&<WeddingPage products={products.filter(p=>p.category==='Wedding'&&p.is_available!==false).slice(0,3)} addToCart={addToCart} accepting={settings.accepting_orders}/>}
+   {page==='customize'&&<CustomizePage options={options.filter(o=>o.is_active!==false)} addToCart={addToCart} accepting={settings.accepting_orders} attrs={flowerAttrs} previews={flowerPreviews}/>}
+   {page==='summary'&&<SummaryPage cart={cart} total={cartTotal} updateQty={updateQty} remove={key=>setCart(c=>c.filter(x=>x.key!==key))} submitOrder={submitOrder} accepting={settings.accepting_orders} setPage={setPage}/>}
+   {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} settings={settings}/>}
+   {inAdmin&&<section className="container"><AdminShell page={page} setPage={setPage} pending={pendingOrders} inboxUnread={inboxUnread} settings={settings}>
+    {page==='admin'&&<AdminDashboard profile={profile} products={products} orders={orders} options={options} faqs={faqs} settings={settings} pending={pendingOrders} setAvailability={setAvailability} setSelectedOrder={setSelectedOrder} setPage={setPage} refresh={refresh}/>}
+    {page==='admin-orders'&&<AdminOrders orders={orders} setSelectedOrder={setSelectedOrder}/>}
+    {page==='customers'&&<CustomersAdmin customers={customers}/>}
+    {page==='inbox'&&<InboxAdmin threads={threads} session={session}/>}
+    {page==='products'&&<ProductsAdmin products={products} setEditProduct={setEditProduct} deleteProduct={deleteProduct}/>}
+    {page==='options'&&<OptionsAdmin options={options} setEditOption={setEditOption} deleteOption={deleteOption}/>}
+    {page==='flower-options'&&<FlowerOptionsAdmin options={options} attrs={flowerAttrs} previews={flowerPreviews} reload={loadData} setNotice={setNotice}/>}
+    {page==='faqs'&&<FaqsAdmin faqs={faqs} setEditFaq={setEditFaq} deleteFaq={deleteFaq}/>}
+    {page==='settings'&&<ShopSettingsPage settings={settings} setAvailability={setAvailability} saveSettings={saveSettings}/>}
+   </AdminShell></section>}
+  </main>
+  <footer className="footer"><div className="container footer-inner"><div className="brand"><span className="brand-mark"><Flower2 size={22}/></span><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></div><p>Thoughtful dried flower arrangements, made for meaningful moments.</p><div className="footer-meta"><a className="footer-address" href="https://www.google.com/maps/search/?api=1&query=CRX4%2BF49%2C%20Quezon%20St%2C%20Tagum%2C%20Davao%20del%20Norte" target="_blank" rel="noreferrer">CRX4+F49, Quezon St, Tagum, Davao del Norte</a><small>© {new Date().getFullYear()} Tagum Dried Flower</small></div></div></footer>
+  {!isAdmin&&<ChatWidget open={chatOpen} setOpen={setChatOpen} faqs={faqs} session={session} goLogin={()=>{setChatOpen(false);setAuthMode('login');setPage('auth');}}/>}
+  {cart.length>0&&!isAdmin&&<button className="floating-cart" onClick={()=>setPage('summary')}><ShoppingBag size={18}/> Order summary <span>{cart.length}</span><b>{money(cartTotal)}</b></button>}
+  {editProduct&&<Modal title={editProduct.id?'Edit bouquet':'Add bouquet'} close={()=>setEditProduct(null)}><form onSubmit={saveProduct} className="form-grid"><Field label="Product name" name="name" defaultValue={editProduct.name}/><Field label="Occasion category" name="category" defaultValue={editProduct.category||'Birthday'} options={['Birthday','Anniversary',"Valentine's Day","Mother's Day","Father's Day",'Graduation','Funeral','Wedding']}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editProduct.price||0}/><Field label="Image URL" name="image_url" defaultValue={editProduct.image_url||''} wide/><label className="field wide"><span>Or upload a photo (max 5 MB)</span><input className="form-control" type="file" name="image_file" accept="image/*"/></label><Field label="Description" name="description" defaultValue={editProduct.description||''} wide/><label className="checkline"><input type="checkbox" name="available" defaultChecked={editProduct.is_available!==false}/> Available to customers</label><button className="btn btn-green" type="submit">Save bouquet</button></form></Modal>}
+  {editOption&&<Modal title={editOption.id?'Edit option':'Add customization option'} close={()=>setEditOption(null)}><form onSubmit={saveOption} className="form-grid"><Field label="Category" name="category" defaultValue={editOption.category||'Dried Flowers'} options={['Dried Flowers','Ribbon','Wrapper','Add-ons']}/><Field label="Option name" name="name" defaultValue={editOption.name}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editOption.price||0}/><Field label="Description" name="description" defaultValue={editOption.description||''} wide/><label className="checkline"><input type="checkbox" name="active" defaultChecked={editOption.is_active!==false}/> Active</label><button className="btn btn-green">Save option</button></form></Modal>}
+  {editFaq&&<Modal title={editFaq.id?'Edit FAQ':'Add FAQ'} close={()=>setEditFaq(null)}><form onSubmit={saveFaq} className="form-grid"><Field label="Category" name="category" defaultValue={editFaq.category||'Product Menu'} options={['Product Menu','Shop Availability','Price Range','Bouquet Customization','Ordering Process','Contact Information']}/><Field label="Question" name="question" defaultValue={editFaq.question||''} wide/><Field label="Answer" name="answer" defaultValue={editFaq.answer||''} wide/><label className="checkline"><input type="checkbox" name="active" defaultChecked={editFaq.is_active!==false}/> Active</label><button className="btn btn-green">Save FAQ</button></form></Modal>}
+  {selectedOrder&&<Modal title={`Order ${selectedOrder.id.slice(0,8).toUpperCase()}`} close={()=>setSelectedOrder(null)}><div className="order-detail"><p><b>Customer:</b> {selectedOrder.customer?.full_name||selectedOrder.customer_id}</p><p><b>Mobile:</b> {selectedOrder.customer?.mobile_number||'Not provided'}</p><p><b>Order date:</b> {new Date(selectedOrder.created_at).toLocaleString()}</p><p><b>Total:</b> {money(selectedOrder.total_amount)}</p><p><b>Type:</b> {selectedOrder.order_type?.replace('_',' ')}</p><p><b>Customer note:</b> {selectedOrder.customer_note||'None'}</p><h6>Items</h6>{(selectedOrder.order_items||[]).map(i=><div className="order-item" key={i.id}><span>{i.item_name} × {i.quantity}</span><b>{money(i.line_total)}</b></div>)}<OrderExtras order={selectedOrder}/><OrderStatusActions order={selectedOrder} decide={decideOrder}/>{selectedOrder.status==='pending'&&<div className="d-flex gap-2 mt-4"><button className="btn btn-green flex-fill" onClick={()=>decideOrder(selectedOrder,'approved')}><Check size={16}/> Approve</button><button className="btn btn-outline-danger flex-fill" onClick={()=>decideOrder(selectedOrder,'disapproved')}><XCircle size={16}/> Disapprove</button></div>}</div></Modal>}
+ </div>;
+}
+
+function SetupScreen(){return <div className="setup-wrap"><div className="setup-card"><div className="brand-mark large"><Flower2 size={32}/></div><h1>Connect your Supabase project</h1><p>ORDRI-BLOOM is ready. Add your Supabase project URL and anon key to a <code>.env</code> file, then run the SQL setup script included in this project.</p><ol><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>.</li><li>Run <code>supabase/schema.sql</code> in the Supabase SQL Editor.</li><li>Create your owner account and promote it to admin using the SQL command in README.</li></ol></div></div>}
+function HomePage({setPage,products,accepting,chatOpen,setChatOpen,faqs,chatAnswer,setChatAnswer}){return <><section className="hero container"><div className="hero-copy"><h1>For the moments<br/>words aren’t enough.</h1><p>Dried flower bouquets made to order in Tagum City.</p><div className="hero-actions"><button className="btn btn-green" onClick={()=>setPage('catalog')}>Explore bouquets <ArrowRight size={16}/></button><span className={`availability ${accepting?'open':'closed'}`}><i/> {accepting?'Shop is accepting orders':'Orders temporarily closed'}</span></div></div><div className="hero-image"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1300&q=90"/></div></section><section className="container section-block"><div className="section-heading"><div><h2>A bouquet for every chapter.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>Explore the shop <ArrowRight size={15}/></button></div><div className="category-cards"><button onClick={()=>setPage('catalog')} className="category-card"><img src="https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=800&q=85"/><span><b>Everyday & special occasions</b><i>Birthdays, anniversaries, and simply because.</i></span></button><button onClick={()=>setPage('wedding')} className="category-card"><img src="https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=800&q=85"/><span><b>Wedding flowers</b><i>A floral story made for your wedding day.</i></span></button><button onClick={()=>setPage('customize')} className="category-card"><img src="https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=800&q=85"/><span><b>Build a bouquet</b><i>Choose your flowers, ribbon, wrapper and details.</i></span></button></div></section><section className="container mini-products"><div className="section-heading"><div><h2>Thoughtful picks.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>View all <ArrowRight size={15}/></button></div><ProductCarousel products={products.filter(p=>p.is_available!==false)}/></section></>}
+const QUICK_REPLIES=[
+ {q:'Bouquet pricing',a:'Every bouquet shows its listed price. For a custom bouquet, the builder adds up your chosen flowers, ribbon, wrapper and add-ons into an estimated total. The owner confirms the final price when reviewing your order.'},
+ {q:'Tagum delivery',a:'The website does not process delivery or tracking. Once the owner approves your order, you will receive their contact details so you can arrange pickup or delivery within Tagum directly. You can also message the owner here to ask about your area.'},
+ {q:'Owner approval process',a:'Orders are submitted as pending and are never auto-approved. The owner reviews each request, then approves or declines it. You will get an in-site notification either way, and an approved order includes the shop contact details. No online payment is collected.'},
+ {q:'Flower care',a:'Keep dried flowers away from direct sunlight, moisture and humidity, and do not put them in water. Display them in a dry, well-ventilated spot and dust gently with a soft brush or a cool, low hair-dryer setting.'}
+];
+const fmtTime=iso=>new Date(iso).toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'});
+const fmtWhen=iso=>{const d=new Date(iso);return d.toDateString()===new Date().toDateString()?fmtTime(iso):d.toLocaleDateString('en-PH',{month:'short',day:'numeric'});};
+const mergeMsgs=(prev,incoming)=>{const seen=new Set(prev.map(x=>x.id));return [...incoming.filter(x=>!seen.has(x.id)),...prev].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));};
+
+function MessageList({messages,meRole}){
+ const box=useRef(null);
+ useEffect(()=>{if(box.current)box.current.scrollTop=box.current.scrollHeight;},[messages.length]);
+ return <div className="msg-list" ref={box}>{messages.length===0&&<p className="msg-empty">No messages yet. Say hello!</p>}{messages.map(m=><div key={m.id} className={'msg '+(m.sender_role===meRole?'me':'them')}><div className="msg-bubble">{m.body}</div><small>{fmtTime(m.created_at)}</small></div>)}</div>;
+}
+function MsgComposer({onSend,placeholder}){
+ const [text,setText]=useState('');
+ const [busy,setBusy]=useState(false);
+ const send=async()=>{const body=text.trim();if(!body||busy)return;setBusy(true);const ok=await onSend(body);if(ok)setText('');setBusy(false);};
+ return <div className="msg-composer"><textarea rows="1" value={text} maxLength={2000} placeholder={placeholder} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}}/><button className="btn btn-green btn-sm" disabled={!text.trim()||busy} onClick={send}>Send</button></div>;
+}
+
+function LiveChat({session,onBack}){
+ const [thread,setThread]=useState(null);
+ const [messages,setMessages]=useState([]);
+ const [error,setError]=useState('');
+ const uid=session.user.id;
+ useEffect(()=>{
+  let alive=true,channel=null;
+  (async()=>{
+   const {data:t,error:e}=await supabase.rpc('get_my_chat_thread');
+   if(!alive)return;
+   if(e||!t){setError((e&&e.message)||'Could not open the chat.');return;}
+   setThread(t);
+   channel=supabase.channel('chat-'+t.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+t.id},payload=>{
+    const m=payload.new;if(!alive)return;
+    setMessages(prev=>mergeMsgs(prev,[m]));
+    if(m.sender_role==='admin')supabase.rpc('mark_chat_read',{p_thread:t.id}).then(()=>{});
+   }).subscribe();
+   const {data:ms}=await supabase.from('chat_messages').select('*').eq('thread_id',t.id).order('created_at',{ascending:true}).limit(300);
+   if(alive&&ms)setMessages(prev=>mergeMsgs(prev,ms));
+   await supabase.rpc('mark_chat_read',{p_thread:t.id});
+  })();
+  return()=>{alive=false;if(channel)supabase.removeChannel(channel);};
+ },[uid]);
+ const send=async body=>{
+  if(!thread)return false;
+  const {data,error:e}=await supabase.from('chat_messages').insert({thread_id:thread.id,sender_id:uid,sender_role:'customer',body}).select().single();
+  if(e){setError(e.message);return false;}
+  setError('');setMessages(prev=>mergeMsgs(prev,[data]));return true;
+ };
+ return <div className="live-chat">
+  <div className="live-sub"><button className="text-link" onClick={onBack}>&larr; FAQs</button><small>Direct message to the shop owner</small></div>
+  {error&&<div className="field-error" style={{padding:'8px 14px'}}>{error}</div>}
+  <MessageList messages={messages} meRole="customer"/>
+  <MsgComposer onSend={send} placeholder={thread?'Type your message...':'Connecting...'}/>
+ </div>;
+}
+
+function ChatWidget({open,setOpen,faqs,session,goLogin}){
+ const [view,setView]=useState('faq');
+ const [log,setLog]=useState([]);
+ const [more,setMore]=useState(false);
+ const [needLogin,setNeedLogin]=useState(false);
+ const [unread,setUnread]=useState(0);
+ const bodyRef=useRef(null);
+ const uid=session&&session.user?session.user.id:null;
+ useEffect(()=>{
+  setUnread(0);
+  if(!uid){setView('faq');return;}
+  let alive=true;
+  supabase.from('chat_threads').select('customer_unread').eq('customer_id',uid).maybeSingle().then(({data})=>{if(alive&&data)setUnread(data.customer_unread||0);});
+  const ch=supabase.channel('chat-badge-'+uid).on('postgres_changes',{event:'*',schema:'public',table:'chat_threads',filter:'customer_id=eq.'+uid},p=>{if(alive&&p.new)setUnread(p.new.customer_unread||0);}).subscribe();
+  return()=>{alive=false;supabase.removeChannel(ch);};
+ },[uid]);
+ useEffect(()=>{if(bodyRef.current&&view==='faq')bodyRef.current.scrollTop=bodyRef.current.scrollHeight;},[log.length,needLogin,view,more]);
+ const openLive=async()=>{
+  const {data}=await supabase.auth.getSession();
+  if(!data.session){setNeedLogin(true);return;}
+  setNeedLogin(false);setView('live');
+ };
+ const extra=(faqs||[]).filter(f=>f.is_active!==false);
+ return <div className="chat-widget">
+  <button className="chat-launch" onClick={()=>setOpen(!open)}><MessageCircle size={18}/>{open?'Close assistant':'Ask our assistant'}{!open&&unread>0&&<span className="chat-badge">{unread}</span>}</button>
+  {open&&<div className="chat-panel">
+   <div className="chat-head"><div><b>{view==='live'?'Message the owner':'ordri-bloom assistant'}</b></div><button onClick={()=>setOpen(false)}><X size={17}/></button></div>
+   {view==='live'&&session?<div className="chat-body live"><LiveChat session={session} onBack={()=>setView('faq')}/></div>
+   :<div className="chat-body" ref={bodyRef}>
+    <div className="chat-bubble">Hi! Tap a question below, or message the owner directly.</div>
+    {log.map((x,i)=><React.Fragment key={i}><div className="chat-bubble mine">{x.q}</div><div className="chat-bubble answer">{x.a}</div></React.Fragment>)}
+    <div className="chat-quick-label">Quick questions</div>
+    {QUICK_REPLIES.map(r=><button className="faq-choice" key={r.q} onClick={()=>setLog(l=>[...l,r])}>{r.q} <ArrowRight size={13}/></button>)}
+    {extra.length>0&&<button className="chat-more" onClick={()=>setMore(m=>!m)}>{more?'Fewer questions':'More questions'}</button>}
+    {more&&extra.map(f=><button className="faq-choice" key={f.id} onClick={()=>setLog(l=>[...l,{q:f.question,a:f.answer}])}>{f.question} <ArrowRight size={13}/></button>)}
+    {needLogin&&<div className="chat-bubble answer">Please log in first to message the owner.<br/><button className="btn btn-green btn-sm mt-2" onClick={goLogin}>Log in</button></div>}
+    <button className="btn btn-green chat-live-btn" onClick={openLive}>Message Owner / Live Chat{unread>0&&<span className="chat-badge">{unread}</span>}</button>
+   </div>}
+  </div>}
+ </div>;
+}
+function AuthPage({mode,setMode,signIn,register,error}){return <section className="auth-wrap"><div className="auth-art"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1000&q=90"/><div><h2>Flowers that<br/>feel like you.</h2></div></div><div className="auth-form"><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1>{error&&<div className="alert alert-danger py-2">{error}</div>}{mode==='login'?<form onSubmit={signIn}><Field label="Email address" name="email" type="email"/><Field label="Password" name="password" type="password"/><button className="btn btn-green w-100 mt-3">Log in</button></form>:<form onSubmit={register}><Field label="Full name" name="name"/><Field label="Email address" name="email" type="email"/><Field label="Mobile number" name="mobile" placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/><Field label="Facebook account link" name="facebook" type="url" placeholder="https://facebook.com/your-profile" msg="Enter a full link starting with https://"/><div className="form-grid two"><Field label="Password" name="password" type="password" minLength={6}/><Field label="Confirm password" name="confirm" type="password" required/></div><button className="btn btn-green w-100 mt-3">Create account</button></form>}<p className="auth-switch">{mode==='login'?"New to ordri-bloom?":"Already have an account?"} <button onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create an account':'Log in'}</button></p></div></section>}
+function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><div className="filter-pills">{occasions.map(c=><button className={category===c?'selected':''} onClick={()=>setCategory(c)} key={c}>{c}</button>)}</div><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
+function WeddingPage({products,addToCart,accepting}){const [details,setDetails]=useState({date:'',guests:'',venue:'',palette:'',budget:'',requests:''});return <section className="container page-section"><div className="wedding-hero"><div><h1>For your once-in-a-lifetime kind of day.</h1><p>Tell us your vision. Our florist will craft a proposal around you.</p></div><img src="https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=900&q=85"/></div><div className="wedding-samples"><h3>Wedding bouquet inspiration</h3>{products.length?<div className="product-grid">{products.map(p=><article className="product-card" key={p.id}><img src={p.image_url||'https://images.unsplash.com/photo-1523438885200-e635ba2c371e?w=700'}/><div className="product-info"><b>{p.name}</b><p>{p.description}</p><strong>{money(p.price)}</strong></div></article>)}</div>:<p className="muted">No wedding arrangements listed yet.</p>}</div><div className="wedding-layout"><form className="wedding-form" onSubmit={e=>{e.preventDefault();addToCart({key:`wedding-${Date.now()}`,type:'wedding',name:'Wedding bouquet request',unit_price:0,details:{...details}});}}><h3>Your celebration</h3><div className="form-grid two"><Field label="Wedding date" type="date" required value={details.date} onChange={v=>setDetails({...details,date:v})}/><Field label="Estimated guest count" value={details.guests} onChange={v=>setDetails({...details,guests:v})} placeholder="e.g. 100–150 guests"/><Field label="Venue / city" value={details.venue} onChange={v=>setDetails({...details,venue:v})}/><Field label="Preferred floral palette" value={details.palette} onChange={v=>setDetails({...details,palette:v})} placeholder="Ivory, sage & soft blush"/><Field label="Estimated floral budget (₱)" type="number" min="0" value={details.budget} onChange={v=>setDetails({...details,budget:v})}/><Field label="Preferred arrangement" value={details.requests} onChange={v=>setDetails({...details,requests:v})} placeholder="Bridal bouquet, entourage..." wide/></div><button className="btn btn-green mt-3" disabled={!accepting}>Add wedding request <ArrowRight size={16}/></button></form><aside className="wedding-note"><h3>Every love story is different.</h3><p>Your request is a starting point, not a final booking. We will review your date, flower availability, and budget before approval.</p></aside></div></section>}
+function CustomizePage({options,addToCart,accepting,attrs,previews}){
+ const names=k=>attrs.filter(a=>a.kind===k&&a.is_active!==false).map(a=>a.name);
+ const shapes=names('shape'),colors=names('color'),places=names('arrangement');
+ const [chosen,setChosen]=useState({});
+ const [sel,setSel]=useState({shape:'',color:'',placement:''});
+ const pick=(list,cur)=>list.includes(cur)?cur:(list[0]||'');
+ const flower={shape:pick(shapes,sel.shape),color:pick(colors,sel.color),placement:pick(places,sel.placement)};
+ const preview=findPreview(previews||[],flower);
+ const selected=Object.values(chosen).filter(Boolean).map(o=>options.find(x=>x.id===o.id)).filter(o=>o&&o.is_in_stock!==false);
+ const total=selected.reduce((s,o)=>s+Number(o.price),0);
+ const groups=['Dried Flowers','Ribbon','Wrapper','Add-ons'];
+ return <section className="container page-section"><div className="page-title"><h1>Build a bouquet.</h1></div><div className="custom-layout"><div className="custom-options"><div className="custom-group"><h3>Dried flowers</h3><div className="form-grid two"><Field label="Flower shape" value={flower.shape} onChange={v=>setSel({...sel,shape:v})} options={shapes}/><Field label="Flower color" value={flower.color} onChange={v=>setSel({...sel,color:v})} options={colors}/><Field label="Arrangement" value={flower.placement} onChange={v=>setSel({...sel,placement:v})} options={places}/></div>{options.filter(o=>o.category==='Dried Flowers').map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>{groups.slice(1).map(g=><div className="custom-group" key={g}><h3>{g}</h3>{options.filter(o=>o.category===g).map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>)}</div><aside className="custom-summary">{preview?<div className="bouquet-preview"><img key={preview.id} src={preview.image_url} alt={flower.shape+' '+flower.color+' bouquet'}/></div>:<div className="bouquet-placeholder"><Flower2 size={48}/><small>No preview for this combination yet</small></div>}<p><b>{flower.shape} bouquet</b><br/><small>{flower.color} · {flower.placement}</small></p><div className="summary-lines">{selected.map(o=><div key={o.id}><span>{o.name}</span><b>{money(o.price)}</b></div>)}</div><div className="total-line"><span>Estimated total</span><b>{money(total)}</b></div><button className="btn btn-green w-100 mt-3" disabled={!selected.length||!accepting||!flower.shape} onClick={()=>addToCart({key:'custom-'+Date.now(),type:'custom',name:'Custom '+flower.shape+' bouquet',unit_price:total,details:{flower,...Object.fromEntries(selected.map(o=>[o.category,o]))}})}>Add to order <ArrowRight size={16}/></button><small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small></aside></div></section>}
+function OptionChoice({option,chosen,setChosen}){const out=option.is_in_stock===false;const active=!out&&chosen[option.category]?.id===option.id;return <button type="button" disabled={out} className={'option-choice'+(active?' active':'')+(out?' out':'')} onClick={()=>setChosen({...chosen,[option.category]:active?null:option})}><span className="radio-dot">{active&&<i/>}</span><span className="grow"><b>{option.name}</b><small>{option.description}</small></span>{out?<em className="stock-tag">Out of stock</em>:<strong>{money(option.price)}</strong>}</button>}
+function SummaryPage({cart,total,updateQty,remove,submitOrder,accepting,setPage}){return <section className="container page-section"><div className="page-title"><h1>Order summary.</h1></div>{!cart.length?<div className="empty-state"><ShoppingBag size={34}/><h3>Your order is waiting for flowers.</h3><button className="btn btn-green" onClick={()=>setPage('catalog')}>Browse bouquets</button></div>:<div className="summary-layout"><div className="summary-list">{cart.map(item=><div className="summary-item" key={item.key}><div className="item-thumb"><Flower2 size={25}/></div><div className="grow"><b>{item.name}</b><small>{item.type==='custom'?'Customized arrangement':item.type==='wedding'?'Wedding request':item.details?.category}</small><strong>{item.type==='wedding'?`Budget request: ${money(item.details?.budget||0)}`:money(item.unit_price)}</strong></div><div className="qty-control"><button onClick={()=>updateQty(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>updateQty(item.key,1)}><Plus size={13}/></button></div><button className="icon-btn danger" onClick={()=>remove(item.key)}><Trash2 size={16}/></button></div>)}</div><aside className="checkout-card"><h3>Order total</h3><div className="total-line"><span>Subtotal</span><b>{money(total)}</b></div><div className="total-line"><span>Final total</span><b>{money(total)}</b></div><form onSubmit={submitOrder}><label className="field-label">Additional notes</label><textarea name="note" className="form-control" rows="3" placeholder="Share any details the owner should know..."/><button className="btn btn-green w-100 mt-3" disabled={!accepting}>Submit order for approval <ArrowRight size={16}/></button></form><small className="muted d-block mt-3">No online payment is collected. The owner reviews each request and arranges payment directly after approval. A wedding budget is not a confirmed price.</small></aside></div>}</section>}
+function OrdersPage({orders,notifications,markRead,settings}){return <section className="container page-section"><div className="page-title"><h1>My orders.</h1></div><div className="notification-list"><h3><Bell size={18}/> Notifications</h3>{notifications.map(n=><div className={`notification ${n.is_read?'read':''}`} key={n.id}><div><b>{n.title}</b><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div>{!n.is_read&&<button className="text-link" onClick={()=>markRead(n.id)}>Mark read</button>}</div>)}{!notifications.length&&<p className="muted">No notifications yet.</p>}</div><div className="orders-table-wrap"><h3>Order history</h3>{orders.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td></tr>)}</tbody></table></div>:<div className="empty-state compact"><ClipboardList size={30}/><h3>No orders yet</h3><p>Your submitted orders will appear here.</p></div>}</div><div className="contact-strip"><b>Approved orders</b><p>Contact details appear in your notification once an order is approved.</p><p>{settings.address}</p></div></section>}
+
+// ---------------------------------------------------------------------
+// Admin workspace — the owner's point of view. Every admin page renders
+// inside AdminShell so navigation, spacing and styling stay consistent.
+// ---------------------------------------------------------------------
+function AdminShell({page,setPage,pending,inboxUnread,settings,children}){
+ const items=[
+  {key:'admin',label:'Dashboard',Icon:LayoutDashboard},
+  {key:'admin-orders',label:'Orders',Icon:ClipboardList,badge:pending},
+  {key:'inbox',label:'Customer inbox',Icon:MessageCircle,badge:inboxUnread},
+  {key:'customers',label:'Customers',Icon:UserRound},
+  {key:'products',label:'Bouquet products',Icon:Package},
+  {key:'options',label:'Customization options',Icon:SlidersHorizontal},
+  {key:'flower-options',label:'Flower customization',Icon:Flower2},
+  {key:'faqs',label:'Chatbox FAQs',Icon:MessageCircle},
+  {key:'settings',label:'Shop settings',Icon:Settings}
+ ];
+ return <div className="admin-layout">
+  <aside className="admin-sidebar">
+   <div className="admin-side-head"><b>Shop management</b></div>
+   <nav className="admin-side-nav">
+    {items.map(({key,label,Icon,badge})=><button key={key} className={`side-link ${page===key?'active':''}`} onClick={()=>setPage(key)}><Icon size={16}/><span>{label}</span>{badge>0&&<em className="side-badge">{badge}</em>}</button>)}
+   </nav>
+   <div className="admin-side-foot">
+    <div className={`side-availability ${settings.accepting_orders?'open':'closed'}`}><i/>{settings.accepting_orders?'Accepting orders':'Orders paused'}</div>
+    <button className="side-link" onClick={()=>setPage('home')}><ArrowRight size={16}/><span>View storefront</span></button>
+   </div>
+  </aside>
+  <div className="admin-content">{children}</div>
+ </div>;
+}
+
+// ---------------------------------------------------------------------
+// Sales & Orders statistics (Admin Dashboard)
+// "Sales" = approved, preparing and completed orders. "Orders" = every request.
+// ---------------------------------------------------------------------
+const SALE_STATUSES=['approved','preparing','completed'];
+function buildSeries(orders,range){
+ const now=new Date();const y=now.getFullYear(),m=now.getMonth(),d=now.getDate();
+ const buckets=[];
+ if(range==='today'){
+  for(let h=0;h<24;h++){const s=new Date(y,m,d,h).getTime();buckets.push({start:s,end:s+3600000,label:h===0?'12am':h<12?h+'am':h===12?'12pm':(h-12)+'pm',full:(h===0?12:h>12?h-12:h)+(h<12?' AM':' PM')+' today'});}
+ }else{
+  const n=range==='weekly'?7:30;
+  for(let i=n-1;i>=0;i--){const s=new Date(y,m,d-i);const e=new Date(y,m,d-i+1);buckets.push({start:s.getTime(),end:e.getTime(),label:range==='weekly'?s.toLocaleDateString('en-PH',{weekday:'short'}):s.toLocaleDateString('en-PH',{month:'short',day:'numeric'}),full:s.toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'})});}
+ }
+ buckets.forEach(b=>{b.sales=0;b.orders=0;});
+ orders.forEach(o=>{const t=new Date(o.created_at).getTime();const b=buckets.find(x=>t>=x.start&&t<x.end);if(!b)return;b.orders+=1;if(SALE_STATUSES.includes(o.status))b.sales+=Number(o.total_amount||0);});
+ return buckets;
+}
+function niceMax(v){if(v<=0)return 1000;const p=Math.pow(10,Math.floor(Math.log10(v)));const n=v/p;return (n<=1?1:n<=2?2:n<=5?5:10)*p;}
+function pesoShort(v){if(v>=1000){const k=(v/1000).toFixed(2).replace(/0+$/,'').replace(/\.$/,'');return '₱'+k+'k';}return '₱'+Math.round(v);}
+
+function SalesStats({orders,setPage}){
+ const [range,setRange]=useState('weekly');
+ const [hover,setHover]=useState(null);
+ const totalSales=orders.filter(o=>SALE_STATUSES.includes(o.status)).reduce((s,o)=>s+Number(o.total_amount||0),0);
+ const pending=orders.filter(o=>o.status==='pending').length;
+ const completed=orders.filter(o=>o.status==='completed').length;
+ const startToday=new Date();startToday.setHours(0,0,0,0);
+ const todayCount=orders.filter(o=>new Date(o.created_at)>=startToday).length;
+ const rate=orders.length?Math.round(completed/orders.length*100):0;
+
+ const series=useMemo(()=>buildSeries(orders,range),[orders,range]);
+ const n=series.length;
+ const W=720,H=270,L=58,R=44,T=14,B=30,pw=W-L-R,ph=H-T-B;
+ const maxS=niceMax(Math.max(0,...series.map(b=>b.sales)));
+ const maxO=Math.max(4,Math.ceil(Math.max(0,...series.map(b=>b.orders))/4)*4);
+ const slot=pw/n,bw=Math.min(28,slot*0.56);
+ const xc=i=>L+slot*(i+0.5);
+ const yS=v=>T+ph-(v/maxS)*ph;
+ const yO=v=>T+ph-(v/maxO)*ph;
+ const pts=series.map((b,i)=>xc(i).toFixed(1)+','+yO(b.orders).toFixed(1)).join(' ');
+ const every=range==='today'?3:range==='monthly'?5:1;
+ const ticks=[0,1,2,3,4];
+ const rangeSales=series.reduce((s,b)=>s+b.sales,0);
+ const rangeOrders=series.reduce((s,b)=>s+b.orders,0);
+ const cur=hover!==null?series[hover]:null;
+ const titles={today:'Today',weekly:'Last 7 days',monthly:'Last 30 days'};
+
+ return <>
+  <div className="kpi-grid">
+   <div className="kpi-card"><span className="kpi-label">Total sales</span><b className="kpi-value">{money(totalSales)}</b><small className="kpi-note">Approved, preparing &amp; completed</small></div>
+   <div className="kpi-card"><span className="kpi-label">Total orders</span><b className="kpi-value">{orders.length}</b><small className="kpi-note">{todayCount} received today</small></div>
+   <button className="kpi-card kpi-link" onClick={()=>setPage('admin-orders')}><span className="kpi-label">Pending approvals{pending>0&&<i className="kpi-dot"/>}</span><b className="kpi-value">{pending}</b><small className="kpi-note">{pending>0?'Awaiting your review':'All caught up'}</small></button>
+   <div className="kpi-card"><span className="kpi-label">Completed orders</span><b className="kpi-value">{completed}</b><small className="kpi-note">{rate}% of all orders</small></div>
+  </div>
+
+  <div className="admin-panel sales-panel">
+   <div className="sales-head">
+    <div className="sales-readout">
+     <h3>Sales &amp; orders overview</h3>
+     <b>{cur?money(cur.sales):money(rangeSales)}<span> · {cur?cur.orders:rangeOrders} {(cur?cur.orders:rangeOrders)===1?'order':'orders'}</span></b>
+     <small>{cur?cur.full:titles[range]}</small>
+    </div>
+    <div className="filter-pills">{[['today','Today'],['weekly','Weekly'],['monthly','Monthly']].map(([k,l])=><button key={k} className={range===k?'selected':''} onClick={()=>{setRange(k);setHover(null);}}>{l}</button>)}</div>
+   </div>
+   <div className="sales-chart-wrap">
+    <svg className="sales-svg" viewBox={'0 0 '+W+' '+H} role="img" aria-label="Sales and orders overview chart">
+     <g className="sales-grid">{ticks.map(t=><line key={t} x1={L} x2={W-R} y1={T+ph-ph*t/4} y2={T+ph-ph*t/4}/>)}</g>
+     <g className="sales-axis">
+      {ticks.map(t=><text key={'l'+t} x={L-8} y={T+ph-ph*t/4+4} textAnchor="end">{pesoShort(maxS*t/4)}</text>)}
+      {ticks.map(t=><text key={'r'+t} x={W-R+8} y={T+ph-ph*t/4+4} textAnchor="start">{maxO*t/4}</text>)}
+      {series.map((b,i)=>((n-1-i)%every===0)&&<text key={'x'+i} x={xc(i)} y={H-8} textAnchor="middle">{b.label}</text>)}
+     </g>
+     {series.map((b,i)=><rect key={'b'+i} className={'sales-bar'+(hover!==null&&hover!==i?' dim':'')} x={xc(i)-bw/2} y={yS(b.sales)} width={bw} height={Math.max(b.sales>0?2:0,T+ph-yS(b.sales))}/>)}
+     <polyline className="orders-line" points={pts}/>
+     {series.map((b,i)=>b.orders>0&&<circle key={'d'+i} className="orders-dot" cx={xc(i)} cy={yO(b.orders)} r={hover===i?4.5:3}/>)}
+     {series.map((b,i)=><rect key={'h'+i} x={L+slot*i} y={T} width={slot} height={ph} fill="transparent" onMouseEnter={()=>setHover(i)} onMouseLeave={()=>setHover(null)} onClick={()=>setHover(i)}/>)}
+     {rangeOrders===0&&<text className="sales-empty" x={L+pw/2} y={T+ph/2} textAnchor="middle">No orders in this period</text>}
+    </svg>
+   </div>
+   <div className="sales-legend"><span><i className="swatch bar"/>Sales (₱)</span><span><i className="swatch line"/>Orders</span></div>
+  </div>
+ </>;
+}
+
+function AdminDashboard({profile,products,orders,options,faqs,settings,pending,setAvailability,setSelectedOrder,setPage,refresh}){
+ const approved=orders.filter(o=>['approved','preparing','completed'].includes(o.status)).length;
+ const value=orders.reduce((sum,o)=>sum+Number(o.total_amount||0),0);
+ return <>
+  <div className="admin-heading">
+   <div><h1>Good day{profile?.full_name?`, ${profile.full_name.split(' ')[0]}`:''}.</h1></div>
+   <div className="admin-heading-actions">
+    <button className="btn btn-outline-green" onClick={()=>setPage('settings')}><Settings size={15}/> Shop settings</button>
+    <button className="btn btn-green" onClick={refresh}><RefreshCw size={15}/> Refresh data</button>
+   </div>
+  </div>
+  <SalesStats orders={orders} setPage={setPage}/>
+  <div className="admin-grid">
+   <div className="admin-panel">
+    <div className="panel-heading"><div><h3>Recent orders</h3></div><button className="text-link" onClick={()=>setPage('admin-orders')}>View all <ArrowRight size={14}/></button></div>
+    {orders.slice(0,6).map(o=><div className="manage-row" key={o.id}><div className="grow"><b>Order #{o.id.slice(0,8).toUpperCase()}</b><small>{o.customer?.full_name||'Customer'} · {new Date(o.created_at).toLocaleDateString()} · {orderType(o.order_type)}</small></div><b>{money(o.total_amount)}</b><span className={`status ${o.status}`}>{o.status}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setSelectedOrder(o)}>Review</button></div>)}
+    {!orders.length&&<div className="empty-state compact"><ClipboardList size={26}/><h3>No orders yet</h3><p>Customer requests will appear here for review.</p></div>}
+   </div>
+   <div className="admin-panel availability-panel">
+    <h3>Order availability</h3>
+    <div className={`availability-large ${settings.accepting_orders?'open':'closed'}`}><i/>{settings.accepting_orders?'Accepting orders':'Not accepting orders'}</div>
+    <button className={`btn ${settings.accepting_orders?'btn-outline-danger':'btn-green'} w-100`} onClick={()=>setAvailability(!settings.accepting_orders)}>{settings.accepting_orders?'Pause new orders':'Accept new orders'}</button>
+    
+   </div>
+  </div>
+  <div className="quick-admin">
+   <AdminTile icon={Package} title="Bouquet products" detail={`${products.length} products`} onClick={()=>setPage('products')}/>
+   <AdminTile icon={SlidersHorizontal} title="Customization options" detail={`${options.length} options`} onClick={()=>setPage('options')}/>
+   <AdminTile icon={MessageCircle} title="Chatbox FAQs" detail={`${faqs.length} questions`} onClick={()=>setPage('faqs')}/>
+  </div>
+ </>;
+}
+
+function AdminOrders({orders,setSelectedOrder}){
+ const [filter,setFilter]=useState('pending');
+ const [q,setQ]=useState('');
+ const tabs=[['pending','Pending'],['approved','Approved'],['preparing','Preparing'],['completed','Completed'],['disapproved','Disapproved'],['cancelled','Cancelled'],['all','All orders']];
+ const term=q.trim().toLowerCase();
+ const list=orders.filter(o=>(filter==='all'||o.status===filter)&&(!term||`${o.id} ${o.customer?.full_name||''} ${o.customer_note||''}`.toLowerCase().includes(term)));
+ return <>
+  <div className="admin-heading"><div><h1>Orders</h1></div></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar">
+    <div className="filter-pills">{tabs.map(([key,label])=><button key={key} className={filter===key?'selected':''} onClick={()=>setFilter(key)}>{label}<span className="pill-count">{key==='all'?orders.length:orders.filter(o=>o.status===key).length}</span></button>)}</div>
+    <label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search order or customer"/></label>
+   </div>
+   {list.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{list.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{o.customer?.full_name||'Customer'}{o.customer?.mobile_number&&<small className="d-block muted">{o.customer.mobile_number}</small>}</td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td><td className="text-end"><button className="btn btn-outline-green btn-sm" onClick={()=>setSelectedOrder(o)}>{o.status==='pending'?'Review':'View'}</button></td></tr>)}</tbody></table></div>
+   :<div className="empty-state compact"><ClipboardList size={28}/><h3>No {filter==='all'?'':`${filter} `}orders</h3><p>{term?'No orders match your search.':'Orders appear here as customers submit them.'}</p></div>}
+  </div>
+ </>;
+}
+
+function CustomersAdmin({customers}){
+ const [q,setQ]=useState('');
+ const term=q.trim().toLowerCase();
+ const list=customers.filter(c=>!term||`${c.full_name||''} ${c.mobile_number||''} ${c.facebook_url||''}`.toLowerCase().includes(term));
+ return <>
+  <div className="admin-heading"><div><h1>Customers</h1></div></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar"><span className="filter-static">{customers.length} registered {customers.length===1?'account':'accounts'}</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search customers"/></label></div>
+   {list.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Customer</th><th>Mobile</th><th>Facebook</th><th>Role</th><th>Joined</th></tr></thead><tbody>{list.map(c=><tr key={c.id}><td><b>{c.full_name||'Unnamed customer'}</b></td><td>{c.mobile_number||'—'}</td><td>{safeUrl(c.facebook_url)?<a className="text-link" href={safeUrl(c.facebook_url)} target="_blank" rel="noreferrer">Open profile</a>:<span className="muted">Not provided</span>}</td><td><span className={`status ${c.role==='admin'?'admin':'customer'}`}>{c.role==='admin'?'Admin':'Customer'}</span></td><td>{new Date(c.created_at).toLocaleDateString()}</td></tr>)}</tbody></table></div>
+   :<div className="empty-state compact"><UserRound size={28}/><h3>No customers found</h3><p>{term?'No accounts match your search.':'Registered customers will appear here.'}</p></div>}
+  </div>
+ </>;
+}
+
+function ProductsAdmin({products,setEditProduct,deleteProduct}){
+ const [q,setQ]=useState('');
+ const term=q.trim().toLowerCase();
+ const list=products.filter(p=>!term||`${p.name} ${p.category} ${p.description||''}`.toLowerCase().includes(term));
+ const available=products.filter(p=>p.is_available!==false).length;
+ return <>
+  <div className="admin-heading"><div><h1>Bouquet products</h1></div><button className="btn btn-green" onClick={()=>setEditProduct({})}><Plus size={16}/> Add bouquet</button></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar"><span className="filter-static">{available} available · {products.length-available} hidden</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search bouquets"/></label></div>
+   {list.length?list.map(p=><div className="manage-row" key={p.id}><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=120'} alt={p.name}/><div className="grow"><b>{p.name}</b><small>{p.category} · {money(p.price)}</small></div><span className={`status ${p.is_available!==false?'approved':'disapproved'}`}>{p.is_available!==false?'Available':'Unavailable'}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setEditProduct(p)}>Edit</button><button className="icon-btn danger" onClick={()=>deleteProduct(p.id)} title="Delete bouquet"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><Package size={28}/><h3>No bouquets found</h3><p>{term?'No products match your search.':'Add your first bouquet to get started.'}</p></div>}
+  </div>
+ </>;
+}
+
+function OptionsAdmin({options,setEditOption,deleteOption}){
+ const [cat,setCat]=useState('All');
+ const [q,setQ]=useState('');
+ const cats=['All','Dried Flowers','Ribbon','Wrapper','Add-ons'];
+ const term=q.trim().toLowerCase();
+ const list=options.filter(o=>(cat==='All'||o.category===cat)&&(!term||`${o.name} ${o.description||''}`.toLowerCase().includes(term)));
+ const activeCount=options.filter(o=>o.is_active!==false).length;
+ return <>
+  <div className="admin-heading"><div><h1>Customization options</h1></div><button className="btn btn-green" onClick={()=>setEditOption({})}><Plus size={16}/> Add option</button></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar">
+    <div className="filter-pills">{cats.map(c=><button key={c} className={cat===c?'selected':''} onClick={()=>setCat(c)}>{c}</button>)}</div>
+    <label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search options"/></label>
+   </div>
+   <div className="admin-count"><span className="muted">{options.length} options · {activeCount} active</span></div>
+   {list.length?list.map(o=><div className="manage-row" key={o.id}><div className="grow"><b>{o.name}</b><small>{o.category} · {o.description||'No description'}</small></div><b>{money(o.price)}</b><span className={`status ${o.is_active!==false?'approved':'disapproved'}`}>{o.is_active!==false?'Active':'Hidden'}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setEditOption(o)}>Edit</button><button className="icon-btn danger" onClick={()=>deleteOption(o.id)} title="Delete option"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><SlidersHorizontal size={28}/><h3>No options found</h3><p>{term||cat!=='All'?'No options match your filters.':'Add your first customization option.'}</p></div>}
+  </div>
+ </>;
+}
+
+function FaqsAdmin({faqs,setEditFaq,deleteFaq}){
+ const [q,setQ]=useState('');
+ const term=q.trim().toLowerCase();
+ const list=faqs.filter(f=>!term||`${f.question} ${f.answer} ${f.category}`.toLowerCase().includes(term));
+ const activeCount=faqs.filter(f=>f.is_active!==false).length;
+ return <>
+  <div className="admin-heading"><div><h1>Chatbox FAQs</h1></div><button className="btn btn-green" onClick={()=>setEditFaq({})}><Plus size={16}/> Add FAQ</button></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar"><span className="filter-static">{activeCount} active · {faqs.length-activeCount} hidden</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search questions"/></label></div>
+   {list.length?list.map(f=><div className="manage-row" key={f.id}><div className="grow"><b>{f.question}</b><small>{f.category} · {f.answer}</small></div><span className={`status ${f.is_active!==false?'approved':'disapproved'}`}>{f.is_active!==false?'Active':'Hidden'}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setEditFaq(f)}>Edit</button><button className="icon-btn danger" onClick={()=>deleteFaq(f.id)} title="Delete question"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><MessageCircle size={28}/><h3>No questions found</h3><p>{term?'No FAQs match your search.':'Add your first question for the chat assistant.'}</p></div>}
+  </div>
+ </>;
+}
+
+function ShopSettingsPage({settings,setAvailability,saveSettings}){
+ return <>
+  <div className="admin-heading"><div><h1>Shop settings</h1></div></div>
+  <div className="admin-grid">
+   <form className="admin-panel" onSubmit={saveSettings}>
+    <div className="panel-heading"><div><h3>Store details</h3></div></div>
+    <div className="form-grid">
+     <Field label="Shop name" name="shop_name" defaultValue={settings.shop_name||''}/>
+     <Field label="Contact number" name="contact_number" defaultValue={settings.contact_number||''} placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/>
+     <Field label="Facebook page link" name="facebook_url" type="url" defaultValue={settings.facebook_url||''} placeholder="https://facebook.com/your-page" wide msg="Enter a full link starting with https://"/>
+     <Field label="Shop address" name="address" defaultValue={settings.address||''} wide/>
+    </div>
+    <div className="admin-form-actions"><button className="btn btn-green" type="submit"><Check size={16}/> Save settings</button></div>
+   </form>
+   <div className="admin-panel availability-panel">
+    <h3>Order availability</h3>
+    <div className={`availability-large ${settings.accepting_orders?'open':'closed'}`}><i/>{settings.accepting_orders?'Accepting orders':'Not accepting orders'}</div>
+    <button className={`btn ${settings.accepting_orders?'btn-outline-danger':'btn-green'} w-100`} onClick={()=>setAvailability(!settings.accepting_orders)}>{settings.accepting_orders?'Pause new orders':'Accept new orders'}</button>
+    
+   </div>
+  </div>
+ </>;
+}
+function OrderStatusActions({order,decide}){
+ const next={approved:[['preparing','Mark as preparing'],['completed','Mark as completed']],preparing:[['completed','Mark as completed']]}[order.status]||[];
+ const canCancel=['pending','approved','preparing'].includes(order.status);
+ if(!next.length&&!canCancel)return null;
+ return <div className="d-flex gap-2 mt-4 flex-wrap">{next.map(([s,label])=><button key={s} className="btn btn-outline-green flex-fill" onClick={()=>decide(order,s)}>{label}</button>)}{canCancel&&<button className="btn btn-outline-danger flex-fill" onClick={()=>{if(confirm('Cancel this order? The customer will be notified.'))decide(order,'cancelled');}}><XCircle size={16}/> Cancel order</button>}</div>;
+}
+function InboxAdmin({threads,session}){
+ const [selectedId,setSelectedId]=useState(null);
+ const [messages,setMessages]=useState([]);
+ const [error,setError]=useState('');
+ const selected=threads.find(t=>t.id===selectedId)||null;
+ useEffect(()=>{
+  setMessages([]);setError('');
+  if(!selectedId)return;
+  let alive=true;
+  const markRead=()=>supabase.rpc('mark_chat_read',{p_thread:selectedId}).then(()=>{});
+  const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},p=>{
+   const m=p.new;if(!alive)return;
+   setMessages(prev=>mergeMsgs(prev,[m]));
+   if(m.sender_role==='customer')markRead();
+  }).subscribe();
+  supabase.from('chat_messages').select('*').eq('thread_id',selectedId).order('created_at',{ascending:true}).limit(300).then(({data})=>{if(alive&&data)setMessages(prev=>mergeMsgs(prev,data));});
+  markRead();
+  return()=>{alive=false;supabase.removeChannel(ch);};
+ },[selectedId]);
+ const reply=async body=>{
+  const {data,error:e}=await supabase.from('chat_messages').insert({thread_id:selectedId,sender_id:session.user.id,sender_role:'admin',body}).select().single();
+  if(e){setError(e.message);return false;}
+  setError('');setMessages(prev=>mergeMsgs(prev,[data]));return true;
+ };
+ const totalUnread=threads.reduce((s,t)=>s+(t.admin_unread||0),0);
+ return <>
+  <div className="admin-heading"><div><h1>Customer inbox</h1><p>Live conversations with logged-in customers.</p></div></div>
+  <div className="admin-panel inbox-panel">
+   <div className={'inbox'+(selected?' has-selected':'')}>
+    <div className="inbox-list">
+     <div className="inbox-list-head"><span className="filter-static">{threads.length} {threads.length===1?'conversation':'conversations'}{totalUnread>0?' · '+totalUnread+' unread':''}</span></div>
+     {threads.length?threads.map(t=><button key={t.id} className={'thread-row'+(t.id===selectedId?' active':'')} onClick={()=>setSelectedId(t.id)}><div className="thread-main"><b>{(t.customer&&t.customer.full_name)||'Customer'}</b><small>{t.last_message_preview}</small></div><div className="thread-side"><span className="thread-time">{fmtWhen(t.last_message_at)}</span>{t.admin_unread>0&&<em className="side-badge">{t.admin_unread}</em>}</div></button>)
+     :<div className="empty-state compact"><MessageCircle size={26}/><h3>No conversations yet</h3><p>Customer messages appear here in real time.</p></div>}
+    </div>
+    <div className="inbox-pane">
+     {selected?<>
+      <div className="inbox-head"><button className="text-link inbox-back" onClick={()=>setSelectedId(null)}>&larr; All chats</button><div><b>{(selected.customer&&selected.customer.full_name)||'Customer'}</b><small>{(selected.customer&&selected.customer.mobile_number)||'No mobile number'}</small></div></div>
+      {error&&<div className="field-error" style={{padding:'8px 16px'}}>{error}</div>}
+      <MessageList messages={messages} meRole="admin"/>
+      <MsgComposer onSend={reply} placeholder="Reply to customer..."/>
+     </>:<div className="empty-state compact inbox-empty"><MessageCircle size={28}/><h3>Select a conversation</h3><p>Choose a customer on the left to read and reply.</p></div>}
+    </div>
+   </div>
+  </div>
+ </>;
+}
+
+function Stat({label,value,icon:Icon}){return <div className="stat-card"><span><Icon size={18}/></span><div><b>{value}</b><small>{label}</small></div></div>}
+function AdminTile({icon:Icon,title,detail,onClick}){return <button className="admin-tile" onClick={onClick}><span><Icon size={20}/></span><div><b>{title}</b><small>{detail}</small></div><ArrowRight size={16}/></button>}
+function PreviewForm({edit,shapes,colors,places,busy,onSave,onCancel}){
+ const [file,setFile]=useState(null);
+ const [url,setUrl]=useState(edit.image_url||'');
+ const pickFile=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;setFile(f);setUrl(URL.createObjectURL(f));};
+ return <form className="form-grid" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);onSave({shape:fd.get('shape')||'',color:fd.get('color')==='Any'?'':fd.get('color'),arrangement:fd.get('arrangement')==='Any'?'':fd.get('arrangement'),file});}}>
+  <Field label="Flower shape" name="shape" options={shapes} defaultValue={edit.shape||shapes[0]||''}/>
+  <Field label="Flower color" name="color" options={['Any'].concat(colors)} defaultValue={edit.color||'Any'}/>
+  <Field label="Arrangement" name="arrangement" options={['Any'].concat(places)} defaultValue={edit.arrangement||'Any'} wide/>
+  <div className="field wide"><span className="field-label">Preview image (max 5 MB)</span><label className="dropzone">{url?<img src={url} alt="Preview"/>:<span><UploadIcon size={22}/>Click to choose an image</span>}<input type="file" accept="image/*" onChange={pickFile} hidden/></label></div>
+  <p className="muted hint">Pick "Any" to use the image for every color or arrangement of that shape. The most specific match is shown first.</p>
+  <div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save preview'}</button><button type="button" className="btn btn-outline-green" onClick={onCancel}>Cancel</button></div>
+ </form>;
+}
+
+function FlowerOptionsAdmin({options,attrs,previews,reload,setNotice}){
+ const [tab,setTab]=useState('shape');
+ const [edit,setEdit]=useState(null);
+ const [busy,setBusy]=useState(false);
+ const tabs=[['shape','Flower shape'],['color','Flower color'],['arrangement','Arrangement'],['tiers','Quantity tiers'],['ribbon','Ribbon'],['previews','Preview images']];
+ const singular={shape:'shape',color:'color',arrangement:'arrangement',tiers:'tier',ribbon:'ribbon option',previews:'preview image'};
+ const isAttr=['shape','color','arrangement'].includes(tab);
+ const attrList=k=>attrs.filter(a=>a.kind===k).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
+ const optList=cat=>options.filter(o=>o.category===cat);
+ const nm=k=>attrList(k).filter(a=>a.is_active!==false).map(a=>a.name);
+ const counts={shape:attrList('shape').length,color:attrList('color').length,arrangement:attrList('arrangement').length,tiers:optList('Dried Flowers').length,ribbon:optList('Ribbon').length,previews:previews.length};
+
+ async function run(fn,okMsg){
+  setBusy(true);
+  try{
+   const err=await fn();
+   if(err){const m=err.message||String(err);setNotice(/duplicate|unique/i.test(m)?'That entry already exists.':m);return false;}
+   await reload();setNotice(okMsg);return true;
+  }catch(ex){setNotice(ex.message||'Something went wrong.');return false;}
+  finally{setBusy(false);}
+ }
+
+ async function saveAttr(e){
+  e.preventDefault();
+  const fd=new FormData(e.currentTarget);const name=(fd.get('name')||'').trim();const active=fd.get('active')==='on';
+  if(!name){setNotice('Please enter a name.');return;}
+  if(attrList(tab).some(a=>a.id!==edit.id&&a.name.toLowerCase()===name.toLowerCase())){setNotice('That '+singular[tab]+' already exists.');return;}
+  const ok=await run(async()=>{
+   if(edit.id){
+    const {error}=await supabase.from('flower_attributes').update({name,is_active:active}).eq('id',edit.id);if(error)return error;
+    if(edit.name!==name){const {error:e2}=await supabase.from('flower_previews').update({[tab]:name}).eq(tab,edit.name);if(e2)return e2;}
+    return null;
+   }
+   const max=Math.max(0,...attrList(tab).map(a=>a.sort_order||0));
+   const {error}=await supabase.from('flower_attributes').insert({kind:tab,name,is_active:active,sort_order:max+1});return error;
+  },'Saved.');
+  if(ok)setEdit(null);
+ }
+ async function delAttr(a){
+  if(!confirm('Delete "'+a.name+'"? Preview images that use it will be removed too.'))return;
+  await run(async()=>{
+   const r1=await supabase.from('flower_previews').delete().eq(a.kind,a.name);if(r1.error)return r1.error;
+   const r2=await supabase.from('flower_attributes').delete().eq('id',a.id);return r2.error;
+  },'Deleted.');
+ }
+
+ async function saveOpt(e){
+  e.preventDefault();
+  const fd=new FormData(e.currentTarget);const name=(fd.get('title')||'').trim();const price=Number(fd.get('price'));
+  if(!name){setNotice('Please enter a title.');return;}
+  if(!Number.isFinite(price)||price<0){setNotice('Enter a valid price of 0 or more.');return;}
+  const row={category:tab==='tiers'?'Dried Flowers':'Ribbon',name,description:(fd.get('subtitle')||'').trim(),price,is_in_stock:fd.get('stock')!=='Out of stock',is_active:fd.get('active')==='on'};
+  const ok=await run(async()=>{
+   const r=edit.id?await supabase.from('customization_options').update(row).eq('id',edit.id):await supabase.from('customization_options').insert(row);return r.error;
+  },'Saved.');
+  if(ok)setEdit(null);
+ }
+ async function delOpt(o){
+  if(!confirm('Delete "'+o.name+'"?'))return;
+  await run(async()=>{const r=await supabase.from('customization_options').delete().eq('id',o.id);return r.error;},'Deleted.');
+ }
+ async function toggleStock(o){
+  await run(async()=>{const r=await supabase.from('customization_options').update({is_in_stock:o.is_in_stock===false}).eq('id',o.id);return r.error;},'Stock updated.');
+ }
+
+ async function savePreview({shape,color,arrangement,file}){
+  if(!shape){setNotice('Add a flower shape first.');return;}
+  if(!file&&!edit.image_url){setNotice('Please choose an image.');return;}
+  if(file&&!file.type.startsWith('image/')){setNotice('That file is not an image.');return;}
+  if(file&&file.size>5*1024*1024){setNotice('Image must be 5 MB or smaller.');return;}
+  const ok=await run(async()=>{
+   let url=edit.image_url||'';
+   if(file){
+    const path='previews/'+Date.now()+'-'+file.name.replace(/[^a-zA-Z0-9.-]/g,'-');
+    const {error:ue}=await supabase.storage.from('bouquet-images').upload(path,file,{upsert:true});if(ue)return ue;
+    url=supabase.storage.from('bouquet-images').getPublicUrl(path).data.publicUrl;
+   }
+   const row={shape,color,arrangement,image_url:url};
+   if(edit.id){const {error}=await supabase.from('flower_previews').update(row).eq('id',edit.id);return error;}
+   const {error}=await supabase.from('flower_previews').upsert(row,{onConflict:'shape,color,arrangement'});return error;
+  },'Preview saved.');
+  if(ok)setEdit(null);
+ }
+ async function delPreview(p){
+  if(!confirm('Delete this preview image?'))return;
+  await run(async()=>{const r=await supabase.from('flower_previews').delete().eq('id',p.id);return r.error;},'Deleted.');
+ }
+
+ const label=p=>[p.shape,p.color||'Any color',p.arrangement||'Any arrangement'].join(' · ');
+ const optRows=tab==='tiers'?optList('Dried Flowers'):optList('Ribbon');
+ const cancelBtn=<button type="button" className="btn btn-outline-green" onClick={()=>setEdit(null)}>Cancel</button>;
+
+ return <>
+  <div className="admin-heading"><div><h1>Flower customization</h1><p>Manage what customers can choose on the Build a bouquet page.</p></div></div>
+  <div className="admin-panel">
+   <div className="admin-toolbar">
+    <div className="filter-pills">{tabs.map(([k,l])=><button key={k} className={tab===k?'selected':''} onClick={()=>{setTab(k);setEdit(null);}}>{l}<span className="pill-count">{counts[k]}</span></button>)}</div>
+    <button className="btn btn-green" onClick={()=>setEdit({})}><Plus size={16}/> Add {singular[tab]}</button>
+   </div>
+
+   {isAttr&&(attrList(tab).length?attrList(tab).map(a=><div className="manage-row" key={a.id}><div className="grow"><b>{a.name}</b><small>{singular[tab]} option</small></div><span className={'status '+(a.is_active!==false?'approved':'disapproved')}>{a.is_active!==false?'Visible':'Hidden'}</span><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(a)}>Edit</button><button className="icon-btn danger" onClick={()=>delAttr(a)} title="Delete"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><Flower2 size={28}/><h3>Nothing here yet</h3><p>Add your first {singular[tab]}.</p></div>)}
+
+   {(tab==='tiers'||tab==='ribbon')&&(optRows.length?optRows.map(o=><div className="manage-row" key={o.id}><div className="grow"><b>{o.name}</b><small>{o.description||'No subtitle'}{o.is_active===false?' · Hidden':''}</small></div><b>{money(o.price)}</b><button className={'status stock '+(o.is_in_stock===false?'disapproved':'approved')} onClick={()=>toggleStock(o)} title="Click to toggle stock">{o.is_in_stock===false?'Out of stock':'In stock'}</button><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(o)}>Edit</button><button className="icon-btn danger" onClick={()=>delOpt(o)} title="Delete"><Trash2 size={16}/></button></div>):<div className="empty-state compact"><SlidersHorizontal size={28}/><h3>Nothing here yet</h3><p>Add your first {singular[tab]}.</p></div>)}
+
+   {tab==='previews'&&(previews.length?<div className="preview-grid">{previews.map(p=><div className="preview-card" key={p.id}><img src={p.image_url} alt={label(p)}/><div className="meta"><b>{p.shape}</b><small>{p.color||'Any color'} · {p.arrangement||'Any arrangement'}</small></div><div className="actions"><button className="btn btn-outline-green btn-sm" onClick={()=>setEdit(p)}>Edit</button><button className="icon-btn danger" onClick={()=>delPreview(p)} title="Delete"><Trash2 size={16}/></button></div></div>)}</div>:<div className="empty-state compact"><UploadIcon size={28}/><h3>No preview images yet</h3><p>Upload a photo for a flower combination to show it on the live summary card.</p></div>)}
+  </div>
+
+  {edit&&<Modal title={(edit.id?'Edit ':'Add ')+singular[tab]} close={()=>setEdit(null)}>
+   {isAttr&&<form className="form-grid" onSubmit={saveAttr}><Field label="Name" name="name" wide defaultValue={edit.name||''} placeholder={tab==='shape'?'e.g. Rose':tab==='color'?'e.g. Cream':'e.g. Center'}/><label className="checkline"><input type="checkbox" name="active" defaultChecked={edit.is_active!==false}/> Visible to customers</label><div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save'}</button>{cancelBtn}</div></form>}
+   {(tab==='tiers'||tab==='ribbon')&&<form className="form-grid" onSubmit={saveOpt}><Field label="Title" name="title" required wide defaultValue={edit.name||''} placeholder={tab==='tiers'?'6 pieces – Roses':'Satin ribbon'}/><Field label="Subtitle" name="subtitle" wide defaultValue={edit.description||''} placeholder="Short description shown under the title"/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={edit.price===undefined?'':edit.price}/><Field label="Stock availability" name="stock" options={['In stock','Out of stock']} defaultValue={edit.is_in_stock===false?'Out of stock':'In stock'}/><label className="checkline"><input type="checkbox" name="active" defaultChecked={edit.is_active!==false}/> Visible to customers</label><div className="admin-form-actions"><button className="btn btn-green" disabled={busy}>{busy?'Saving...':'Save'}</button>{cancelBtn}</div></form>}
+   {tab==='previews'&&<PreviewForm edit={edit} shapes={nm('shape')} colors={nm('color')} places={nm('arrangement')} busy={busy} onSave={savePreview} onCancel={()=>setEdit(null)}/>}
+  </Modal>}
+ </>;
+}
+
+function Modal({title,close,children}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><div className="modal-card"><div className="modal-heading"><h3>{title}</h3><button className="icon-btn" onClick={close}><X size={18}/></button></div>{children}</div></div>}
+function ProductCarousel({products}){
+ const ref=useRef(null);
+ const [paused,setPaused]=useState(false);
+ const step=dir=>{const el=ref.current;if(!el)return;const slide=el.querySelector('.carousel-slide');const w=slide?slide.getBoundingClientRect().width+22:el.clientWidth;const atEnd=el.scrollLeft+el.clientWidth>=el.scrollWidth-4;if(dir>0&&atEnd)el.scrollTo({left:0,behavior:'smooth'});else if(dir<0&&el.scrollLeft<=4)el.scrollTo({left:el.scrollWidth,behavior:'smooth'});else el.scrollBy({left:dir*w,behavior:'smooth'});};
+ useEffect(()=>{if(paused||products.length<2)return;const t=setInterval(()=>step(1),4000);return()=>clearInterval(t);},[paused,products.length]);
+ if(!products.length)return <p className="muted text-center">No bouquets listed yet.</p>;
+ return <div className="carousel" onMouseEnter={()=>setPaused(true)} onMouseLeave={()=>setPaused(false)} onTouchStart={()=>setPaused(true)}>
+  <button className="carousel-btn prev" onClick={()=>step(-1)} aria-label="Previous"><ChevronLeft size={20}/></button>
+  <div className="carousel-track" ref={ref}>{products.map(p=><div className="product-card carousel-slide" key={p.id}><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'} alt={p.name}/><div><small>{p.category}</small><b>{p.name}</b><span>{money(p.price)}</span></div></div>)}</div>
+  <button className="carousel-btn next" onClick={()=>step(1)} aria-label="Next"><ChevronRight size={20}/></button>
+ </div>;
+}
+
+function Field({label,name,type='text',defaultValue='',value,onChange,options,placeholder,wide,required,pattern,minLength,min,step,msg}){
+ const [show,setShow]=useState(false);
+ const [err,setErr]=useState('');
+ const isReq=Boolean(required)||['name','email','password'].includes(name);
+ const isPw=type==='password';
+ const today=new Date().toISOString().slice(0,10);
+ const check=el=>{const v=el.validity;let m='';if(!v.valid){if(v.valueMissing)m='This field is required.';else if(v.typeMismatch)m=type==='email'?'Enter a valid email address, e.g. name@example.com.':type==='url'?(msg||'Enter a full link starting with https://'):'Invalid value.';else if(v.patternMismatch)m=msg||'Invalid format.';else if(v.tooShort)m='Must be at least '+minLength+' characters.';else if(v.rangeUnderflow)m=type==='date'?'Pick today or a later date.':'Must be '+min+' or more.';else if(v.stepMismatch||v.badInput)m='Enter a valid number.';else m=el.validationMessage;}setErr(m);return m;};
+ const handle=e=>{if(err)check(e.target);onChange?.(e.target.value);};
+ return <label className={'field'+(wide?' wide':'')+(err?' has-error':'')}><span>{label}</span>{options
+  ?<select className="form-select" name={name} value={value} defaultValue={value===undefined?defaultValue:undefined} onChange={handle}>{options.map(o=><option key={o}>{o}</option>)}</select>
+  :<div className="input-wrap"><input className={'form-control'+(isPw?' has-toggle':'')} name={name} type={isPw&&show?'text':type} defaultValue={value===undefined?defaultValue:undefined} value={value} onChange={handle} onBlur={e=>check(e.target)} onInvalid={e=>{e.preventDefault();check(e.target);}} placeholder={placeholder} required={isReq} pattern={pattern} minLength={minLength} min={type==='date'&&min===undefined?today:min} step={step} aria-invalid={err?'true':undefined}/>{isPw&&<button type="button" className="pw-toggle" onClick={()=>setShow(s=>!s)} aria-label={show?'Hide password':'Show password'} title={show?'Hide password':'Show password'}>{show?<EyeOff size={17}/>:<Eye size={17}/>}</button>}</div>}{err&&<em className="field-error" role="alert">{err}</em>}</label>;
+}
+
+export default App;
