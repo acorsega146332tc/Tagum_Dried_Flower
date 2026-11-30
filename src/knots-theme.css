@@ -436,3 +436,46 @@ p{color:#6b6661;font-size:1rem}
 .emoji-panel button{width:34px;height:34px;border:0;background:none;font-size:19px;line-height:1;display:grid;place-items:center}
 .emoji-panel button:hover{background:var(--sage)}
 @media(max-width:420px){.emoji-panel{grid-template-columns:repeat(6,34px)}}
+
+
+/* ORDRI-STOREFRONT-UPDATES */
+.orders-btn{position:relative}
+.notif-dot{position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;background:#c9847d;border:2px solid #fff;box-sizing:content-box}
+.recommend-note{display:inline-block;margin:14px auto 0;padding:10px 26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-style:italic;font-size:15px;letter-spacing:.5px;color:#5b5752}
+.wedding-request{padding-top:10px;padding-bottom:20px}
+
+/* chat: order context, photos, emoji, likes */
+.order-context{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;background:var(--sage);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink)}
+.order-context button{border:0;background:none;color:var(--ink);font-size:13px;padding:2px 6px}
+.msg-order{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.msg-row{display:flex;align-items:center;gap:6px}
+.msg.me .msg-row{flex-direction:row-reverse}
+.msg-bubble.has-img{padding:4px}
+.msg-bubble.has-img span{display:block;padding:6px 8px 4px}
+.msg-img{display:block;max-width:220px;width:100%;max-height:240px;object-fit:cover}
+.msg-img.placeholder{width:180px;height:120px;background:var(--sage)}
+.attach-preview{position:relative;display:inline-block;margin:8px 10px 0}
+.attach-preview img{width:68px;height:68px;object-fit:cover;border:1px solid var(--line);display:block}
+.attach-preview button{position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;border:0;background:var(--ink);color:#fff;font-size:11px;line-height:1;display:grid;place-items:center}
+.like-btn{border:0;background:none;color:var(--muted);font-size:15px;line-height:1;padding:4px;opacity:.45;transition:opacity .15s,color .15s,transform .15s}
+.msg:hover .like-btn,.like-btn.on{opacity:1}
+.like-btn.on{color:#c9847d}
+.liked-tag{color:#c9847d;font-size:14px;line-height:1}
+.msg-composer-wrap{position:relative}
+.emoji-toggle{width:38px;height:38px;flex:none;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:19px;line-height:1;display:grid;place-items:center}
+.emoji-toggle:hover{border-color:var(--ink)}
+.emoji-panel{position:absolute;left:10px;bottom:calc(100% + 4px);z-index:5;background:#fff;border:1px solid var(--line);box-shadow:0 8px 24px #0000001a;padding:6px;display:grid;grid-template-columns:repeat(8,34px);gap:2px}
+.emoji-panel button{width:34px;height:34px;border:0;background:none;font-size:19px;line-height:1;display:grid;place-items:center}
+.emoji-panel button:hover{background:var(--sage)}
+
+/* footer */
+.footer-grid{display:grid;grid-template-columns:1.1fr 1.6fr;gap:36px;align-items:start}
+.footer-brand p{margin:14px 0 0;max-width:340px}
+.footer h4{color:#fff;font-size:13px;font-weight:500;letter-spacing:2px;text-transform:uppercase;margin:0 0 14px}
+.footer-contact ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.footer-contact li{display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.footer-contact li span{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#9d9892}
+.footer-contact a{color:#fff;text-decoration:underline;text-underline-offset:3px;word-break:break-word}
+.footer-contact em{font-style:normal;color:#9d9892}
+.footer-copy{grid-column:1/-1;border-top:1px solid #ffffff1f;padding-top:18px;margin-top:6px}
+@media(max-width:680px){.footer-grid{grid-template-columns:1fr;gap:24px}.emoji-panel{grid-template-columns:repeat(6,34px)}}
