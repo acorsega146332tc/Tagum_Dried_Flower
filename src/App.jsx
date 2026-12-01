@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import logo from './assets/logo.png';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { Upload as UploadIcon } from 'lucide-react';
-import { Flower2, Menu, X, ShoppingBag, UserRound, LogOut, LayoutDashboard, Package, ClipboardList, SlidersHorizontal, MessageCircle, Bell, Search, Plus, Minus, Trash2, Check, XCircle, Leaf, ArrowRight, Heart, Settings, RefreshCw, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Flower2, Sun, Moon, Menu, X, ShoppingBag, UserRound, LogOut, LayoutDashboard, Package, ClipboardList, SlidersHorizontal, MessageCircle, Bell, Search, Plus, Minus, Trash2, Check, XCircle, Leaf, ArrowRight, Heart, Settings, RefreshCw, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
+// import { Flower2, ArrowRight, Sun, Moon } from 'lucide-react'; // keep your other existing icons too
+
 
 const money = n => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:2}).format(Number(n||0));
 const occasions = ['All bouquets','Wedding','Birthday','Anniversary',"Valentine's Day", "Mother's Day", "Father's Day", 'Graduation','Funeral'];
@@ -60,6 +62,14 @@ function App(){
  const [orders,setOrders]=useState([]), [notifications,setNotifications]=useState([]), [category,setCategory]=useState('All bouquets'), [search,setSearch]=useState(''), [cart,setCart]=useState([]), [chatOpen,setChatOpen]=useState(false), [chatAnswer,setChatAnswer]=useState('');
  const [mobileNav,setMobileNav]=useState(false), [selectedOrder,setSelectedOrder]=useState(null), [editProduct,setEditProduct]=useState(null), [editOption,setEditOption]=useState(null), [editFaq,setEditFaq]=useState(null), [authError,setAuthError]=useState(''), [customers,setCustomers]=useState([]);
  const isAdmin=profile?.role==='admin';
+ const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('ordri-theme')||'light'}catch{return 'light'}});
+useEffect(()=>{
+ try{localStorage.setItem('ordri-theme',theme)}catch{}
+ const mq=window.matchMedia('(prefers-color-scheme: dark)');
+ const apply=()=>{const t=theme==='system'?(mq.matches?'dark':'light'):theme;document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-bs-theme',t);const m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',t==='dark'?'#141414':'#1f1f1f');};
+ apply();
+ if(theme==='system'){mq.addEventListener('change',apply);return()=>mq.removeEventListener('change',apply);}
+},[theme]);
  const [confirmLogout,setConfirmLogout]=useState(false), [chatOrder,setChatOrder]=useState(null), [inboxFocus,setInboxFocus]=useState(null);
  const hasUnread=notifications.some(n=>!n.is_read&&n.user_id===session?.user?.id);
  
@@ -119,6 +129,9 @@ function App(){
  async function decideOrder(order,status){const {error}=await supabase.from('orders').update({status}).eq('id',order.id);if(error){setNotice(error.message);return;}await loadData();setSelectedOrder(null);setNotice(`Order ${status}. Customer notification has been created.`);}
  async function setAvailability(value){const {error}=await supabase.from('shop_settings').update({accepting_orders:value,updated_at:new Date().toISOString()}).eq('id',1);if(error)setNotice(error.message);else{setSettings(s=>({...s,accepting_orders:value}));setNotice('Shop availability updated.');}}
  async function markRead(id){await supabase.from('notifications').update({is_read:true}).eq('id',id);await loadData();}
+ async function markAllRead(){await supabase.from('notifications').update({is_read:true}).eq('user_id',session.user.id).eq('is_read',false);await loadData();}
+async function saveProfile(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={full_name:(fd.get('full_name')||'').trim(),mobile_number:(fd.get('mobile')||'').trim(),facebook_url:(fd.get('facebook')||'').trim()};const {error}=await supabase.from('profiles').update(row).eq('id',session.user.id);if(error){setNotice(error.message);return;}setProfile(p=>({...p,...row}));setNotice('Profile updated.');}
+async function changePassword(e){e.preventDefault();const form=e.currentTarget;const fd=new FormData(form);if(fd.get('pw')!==fd.get('pw2')){setNotice('Passwords do not match.');return;}const {error}=await supabase.auth.updateUser({password:fd.get('pw')});if(error){setNotice(error.message);return;}form.reset();setNotice('Password changed.');}
  async function saveSettings(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={shop_name:(fd.get('shop_name')||'').trim()||settings.shop_name,contact_number:(fd.get('contact_number')||'').trim(),facebook_url:(fd.get('facebook_url')||'').trim(),address:(fd.get('address')||'').trim()||settings.address,updated_at:new Date().toISOString()};const {error}=await supabase.from('shop_settings').update(row).eq('id',1);if(error){setNotice(error.message);return;}setSettings(s=>({...s,...row}));setNotice('Shop settings saved.');}
  async function deleteOption(id){if(!confirm('Delete this customization option?'))return;const {error}=await supabase.from('customization_options').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('Option deleted.');}}
  async function deleteFaq(id){if(!confirm('Delete this FAQ question?'))return;const {error}=await supabase.from('chatbot_faqs').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('FAQ deleted.');}}
@@ -127,17 +140,19 @@ function App(){
  if(!isSupabaseConfigured)return <SetupScreen/>;
  return <div className={'app-shell'+(isAdmin?' is-admin':'')}>
   <div className="announce"><span>{settings.accepting_orders?'Handmade dried flower bouquets · Tagum City, Davao del Norte':'New orders are temporarily paused'}</span></div>
-  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><img className="brand-logo" src={logo} alt="ordri-bloom logo"/><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{session&&!isAdmin&&<button className="icon-btn orders-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/>{hasUnread&&<i className="notif-dot"/>}</button>}{session?<><button className="user-chip" onClick={()=>setPage(isAdmin?'admin':'orders')}><UserRound size={16}/><span>{isAdmin?'Admin':(profile?.full_name?.split(' ')[0]||'Account')}</span></button><button className="icon-btn" onClick={()=>setConfirmLogout(true)} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
+  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><img className="brand-logo" src={logo} alt="ordri-bloom logo"/><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{session&&!isAdmin&&<button className="icon-btn orders-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/>{hasUnread&&<i className="notif-dot"/>}</button>}{!session&&<button className="icon-btn" onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Toggle theme">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>}{session?<><AccountMenu profile={profile} isAdmin={isAdmin} setPage={setPage}/><button className="icon-btn" onClick={()=>setConfirmLogout(true)} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
   {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{session&&!isAdmin&&nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
   {notice&&<div className="notice container"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}
   <main>{isAdmin&&!inAdmin&&<div className="admin-banner">You are viewing the storefront as the shop owner. Ordering is disabled for admin accounts.</div>}
    {page==='home'&&<HomePage setPage={setPage} setCategory={setCategory} products={products} accepting={settings.accepting_orders} chatOpen={chatOpen} setChatOpen={setChatOpen} faqs={faqs} chatAnswer={chatAnswer} setChatAnswer={setChatAnswer}/>}
    {page==='auth'&&<AuthPage mode={authMode} setMode={setAuthMode} signIn={signIn} register={register} error={authError}/>}
    {page==='catalog'&&<><CatalogPage products={visibleProducts} category={category} setCategory={setCategory} search={search} setSearch={setSearch} addToCart={addToCart} setPage={setPage} accepting={settings.accepting_orders}/></>}
-   
+   {page==='profile'&&session&&<ProfilePage profile={profile} email={session.user.email} saveProfile={saveProfile} changePassword={changePassword}/>}
+{page==='appearance'&&<AppearancePage theme={theme} setTheme={setTheme}/>}
+
    {page==='customize'&&<CustomizePage options={options.filter(o=>o.is_active!==false)} addToCart={addToCart} accepting={settings.accepting_orders} attrs={flowerAttrs} previews={flowerPreviews}/>}
    {page==='summary'&&<SummaryPage cart={cart} total={cartTotal} updateQty={updateQty} remove={key=>setCart(c=>c.filter(x=>x.key!==key))} submitOrder={submitOrder} accepting={settings.accepting_orders} setPage={setPage}/>}
-   {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} settings={settings} openChat={o=>{setChatOrder(o);setChatOpen(true);}}/>}
+   {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} markAll={markAllRead} settings={settings} openChat={o=>{setChatOrder(o);setChatOpen(true);}}/>}
    {inAdmin&&<section className="container"><AdminShell page={page} setPage={setPage} pending={pendingOrders} inboxUnread={inboxUnread} settings={settings}>
     {page==='admin'&&<AdminDashboard profile={profile} products={products} orders={orders} options={options} faqs={faqs} settings={settings} pending={pendingOrders} setAvailability={setAvailability} setSelectedOrder={setSelectedOrder} setPage={setPage} refresh={refresh}/>}
     {page==='admin-orders'&&<AdminOrders orders={orders} setSelectedOrder={setSelectedOrder}/>}
@@ -237,6 +252,7 @@ function LiveChat({session,onBack,order,onClearOrder}){
  const [thread,setThread]=useState(null);
  const [messages,setMessages]=useState([]);
  const [error,setError]=useState('');
+ const del=async()=>{if(!thread||!confirm('Delete this whole conversation?'))return;const {error:e}=await supabase.rpc('delete_chat_thread',{p_thread:thread.id});if(e){setError(e.message);return;}setMessages([]);};
  const uid=session.user.id;
  useEffect(()=>{
   let alive=true,channel=null;
@@ -246,6 +262,7 @@ function LiveChat({session,onBack,order,onClearOrder}){
    if(e||!t){setError((e&&e.message)||'Could not open the chat.');return;}
    setThread(t);
    channel=supabase.channel('chat-'+t.id).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+t.id},payload=>{
+    if(payload.eventType==='DELETE'){setMessages(prev=>prev.filter(x=>x.id!==payload.old.id));return;}
     const m=payload.new;if(!alive||!m||!m.id)return;
     setMessages(prev=>mergeMsgs(prev,[m]));
     if(m.sender_role==='admin')supabase.rpc('mark_chat_read',{p_thread:t.id}).then(()=>{});
@@ -264,7 +281,7 @@ function LiveChat({session,onBack,order,onClearOrder}){
  };
  const like=async id=>{const {data,error:e}=await supabase.rpc('toggle_chat_like',{p_message:id});if(e){setError(e.message);return;}if(data)setMessages(prev=>mergeMsgs(prev,[data]));};
  return <div className="live-chat">
-  <div className="live-sub"><button className="text-link" onClick={onBack}>&larr; FAQs</button><small>Direct message to the shop owner</small></div>
+  <div className="live-sub"><button className="text-link" onClick={onBack}>&larr; FAQs</button><button className="text-link" onClick={del}>Delete chat</button></div>
   {order&&<div className="order-context"><span>Regarding order #{order.id.slice(0,8).toUpperCase()}</span><button type="button" onClick={onClearOrder} aria-label="Clear order">✕</button></div>}
   {error&&<div className="field-error" style={{padding:'8px 14px'}}>{error}</div>}
   <MessageList messages={messages} meRole="customer" onLike={like}/>
@@ -315,7 +332,7 @@ function ChatWidget({open,setOpen,faqs,session,goLogin,chatOrder,clearChatOrder}
  </div>;
 }
 function AuthPage({mode,setMode,signIn,register,error}){return <section className="auth-wrap"><div className="auth-art"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1000&q=90"/><div><h2>Flowers that<br/>feel like you.</h2></div></div><div className="auth-form"><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1>{error&&<div className="alert alert-danger py-2">{error}</div>}{mode==='login'?<form onSubmit={signIn}><Field label="Email address" name="email" type="email"/><Field label="Password" name="password" type="password"/><button className="btn btn-green w-100 mt-3">Log in</button></form>:<form onSubmit={register}><Field label="Full name" name="name"/><Field label="Email address" name="email" type="email"/><Field label="Mobile number" name="mobile" placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/><Field label="Facebook account link" name="facebook" type="url" placeholder="https://facebook.com/your-profile" msg="Enter a full link starting with https://"/><div className="form-grid two"><Field label="Password" name="password" type="password" minLength={6}/><Field label="Confirm password" name="confirm" type="password" required/></div><button className="btn btn-green w-100 mt-3">Create account</button></form>}<p className="auth-switch">{mode==='login'?"New to ordri-bloom?":"Already have an account?"} <button onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create an account':'Log in'}</button></p></div></section>}
-function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><div className="filter-pills">{occasions.map(c=><button className={category===c?'selected':''} onClick={()=>setCategory(c)} key={c}>{c}</button>)}</div><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
+function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><PillCarousel>{occasions.map(c=><button className={category===c?'selected':''} onClick={e=>{setCategory(c);e.currentTarget.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});}} key={c}>{c}</button>)}</PillCarousel><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
 function CustomizePage({options,addToCart,accepting,attrs,previews}){
  const names=k=>attrs.filter(a=>a.kind===k&&a.is_active!==false).map(a=>a.name);
  const shapes=names('shape'),colors=names('color'),places=names('arrangement');
@@ -330,7 +347,7 @@ function CustomizePage({options,addToCart,accepting,attrs,previews}){
  return <section className="container page-section"><div className="page-title"><h1>Build a bouquet.</h1><blockquote className="recommend-note">“Recommended for Weddings.”</blockquote></div><div className="custom-layout"><div className="custom-options"><div className="custom-group"><h3>Dried flowers</h3><div className="form-grid two"><Field label="Flower shape" value={flower.shape} onChange={v=>setSel({...sel,shape:v})} options={shapes}/><Field label="Flower color" value={flower.color} onChange={v=>setSel({...sel,color:v})} options={colors}/></div>{options.filter(o=>o.category==='Dried Flowers').map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>{groups.slice(1).map(g=><div className="custom-group" key={g}><h3>{g}</h3>{options.filter(o=>o.category===g).map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>)}</div><aside className="custom-summary">{preview?<div className="bouquet-preview"><img key={preview.id} src={preview.image_url} alt={flower.shape+' '+flower.color+' bouquet'}/></div>:<div className="bouquet-placeholder"><Flower2 size={48}/><small>No preview for this combination yet</small></div>}<p><b>{flower.shape} bouquet</b><br/><small>{flower.color}</small></p><div className="summary-lines">{selected.map(o=><div key={o.id}><span>{o.name}</span><b>{money(o.price)}</b></div>)}</div><div className="total-line"><span>Estimated total</span><b>{money(total)}</b></div><button className="btn btn-green w-100 mt-3" disabled={!selected.length||!accepting||!flower.shape} onClick={()=>addToCart({key:'custom-'+Date.now(),type:'custom',name:'Custom '+flower.shape+' bouquet',unit_price:total,details:{flower,...Object.fromEntries(selected.map(o=>[o.category,o]))}})}>Add to order <ArrowRight size={16}/></button><small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small></aside></div></section>}
 function OptionChoice({option,chosen,setChosen}){const out=option.is_in_stock===false;const active=!out&&chosen[option.category]?.id===option.id;return <button type="button" disabled={out} className={'option-choice'+(active?' active':'')+(out?' out':'')} onClick={()=>setChosen({...chosen,[option.category]:active?null:option})}><span className="radio-dot">{active&&<i/>}</span><span className="grow"><b>{option.name}</b><small>{option.description}</small></span>{out?<em className="stock-tag">Out of stock</em>:<strong>{money(option.price)}</strong>}</button>}
 function SummaryPage({cart,total,updateQty,remove,submitOrder,accepting,setPage}){return <section className="container page-section"><div className="page-title"><h1>Order summary.</h1></div>{!cart.length?<div className="empty-state"><ShoppingBag size={34}/><h3>Your order is waiting for flowers.</h3><button className="btn btn-green" onClick={()=>setPage('catalog')}>Browse bouquets</button></div>:<div className="summary-layout"><div className="summary-list">{cart.map(item=><div className="summary-item" key={item.key}><div className="item-thumb"><Flower2 size={25}/></div><div className="grow"><b>{item.name}</b><small>{item.type==='custom'?'Customized arrangement':item.details?.category}</small><strong>{money(item.unit_price)}</strong></div><div className="qty-control"><button onClick={()=>updateQty(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>updateQty(item.key,1)}><Plus size={13}/></button></div><button className="icon-btn danger" onClick={()=>remove(item.key)}><Trash2 size={16}/></button></div>)}</div><aside className="checkout-card"><h3>Order total</h3><div className="total-line"><span>Subtotal</span><b>{money(total)}</b></div><div className="total-line"><span>Final total</span><b>{money(total)}</b></div><form onSubmit={submitOrder}><label className="field-label">Additional notes</label><textarea name="note" className="form-control" rows="3" placeholder="Share any details the owner should know..."/><button className="btn btn-green w-100 mt-3" disabled={!accepting}>Submit order for approval <ArrowRight size={16}/></button></form><small className="muted d-block mt-3">No online payment is collected. The owner reviews each request and arranges payment directly after approval. A wedding budget is not a confirmed price.</small></aside></div>}</section>}
-function OrdersPage({orders,notifications,markRead,settings,openChat}){return <section className="container page-section"><div className="page-title"><h1>My orders.</h1></div><div className="notification-list"><h3><Bell size={18}/> Notifications</h3>{notifications.map(n=><div className={`notification ${n.is_read?'read':''}`} key={n.id}><div><b>{n.title}</b><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div>{!n.is_read&&<button className="text-link" onClick={()=>markRead(n.id)}>Mark read</button>}</div>)}{!notifications.length&&<p className="muted">No notifications yet.</p>}</div><div className="orders-table-wrap"><h3>Order history</h3>{orders.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td><td className="text-end">{CHAT_STATUSES.includes(o.status)&&<button className="btn btn-outline-green btn-sm" onClick={()=>openChat(o)}>Chat</button>}</td></tr>)}</tbody></table></div>:<div className="empty-state compact"><ClipboardList size={30}/><h3>No orders yet</h3><p>Your submitted orders will appear here.</p></div>}</div><div className="contact-strip"><b>Approved orders</b><p>Contact details appear in your notification once an order is approved.</p><p>{settings.address}</p></div></section>}
+function OrdersPage({orders,notifications,markRead, markAll, settings,openChat}){return <section className="container page-section"><div className="page-title"><h1>My orders.</h1></div><NotificationList notifications={notifications} markRead={markRead} markAll={markAll}/><div className="orders-table-wrap"><h3>Order history</h3>{orders.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td><td className="text-end">{CHAT_STATUSES.includes(o.status)&&<button className="btn btn-outline-green btn-sm" onClick={()=>openChat(o)}>Chat</button>}</td></tr>)}</tbody></table></div>:<div className="empty-state compact"><ClipboardList size={30}/><h3>No orders yet</h3><p>Your submitted orders will appear here.</p></div>}</div><div className="contact-strip"><b>Approved orders</b><p>Contact details appear in your notification once an order is approved.</p><p>{settings.address}</p></div></section>}
 
 // ---------------------------------------------------------------------
 // Admin workspace — the owner's point of view. Every admin page renders
@@ -598,6 +615,7 @@ function InboxAdmin({threads,session,focus,clearFocus}){
  const [messages,setMessages]=useState([]);
  const [error,setError]=useState('');
  const selected=threads.find(t=>t.id===selectedId)||(extra&&extra.id===selectedId?extra:null);
+ const del=async()=>{if(!confirm('Delete this entire conversation? This cannot be undone.'))return;const {error:e}=await supabase.rpc('delete_chat_thread',{p_thread:selectedId});if(e){setError(e.message);return;}setMessages([]);setSelectedId(null);setExtra(null);};
  const pickThread=id=>{setSelectedId(id);setOrderCtx(null);};
  useEffect(()=>{
   if(!focus)return;
@@ -618,7 +636,8 @@ function InboxAdmin({threads,session,focus,clearFocus}){
   let alive=true;
   const markRead=()=>supabase.rpc('mark_chat_read',{p_thread:selectedId}).then(()=>{});
   const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},p=>{
-   const m=p.new;if(!alive||!m||!m.id)return;
+   if(payload.eventType==='DELETE'){setMessages(prev=>prev.filter(x=>x.id!==payload.old.id));return;}
+    const m=p.new;if(!alive||!m||!m.id)return;
    setMessages(prev=>mergeMsgs(prev,[m]));
    if(m.sender_role==='customer')markRead();
   }).subscribe();
@@ -644,7 +663,7 @@ function InboxAdmin({threads,session,focus,clearFocus}){
     </div>
     <div className="inbox-pane">
      {selected?<>
-      <div className="inbox-head"><button className="text-link inbox-back" onClick={()=>setSelectedId(null)}>&larr; All chats</button><div><b>{(selected.customer&&selected.customer.full_name)||'Customer'}</b><small>{(selected.customer&&selected.customer.mobile_number)||'No mobile number'}</small></div></div>
+      <div className="inbox-head"><button className="btn btn-outline-danger btn-sm" style={{marginLeft:'auto'}} onClick={del}><Trash2 size={14}/> Delete</button><button className="text-link inbox-back" onClick={()=>setSelectedId(null)}>&larr; All chats</button><div><b>{(selected.customer&&selected.customer.full_name)||'Customer'}</b><small>{(selected.customer&&selected.customer.mobile_number)||'No mobile number'}</small></div></div>
       {orderCtx&&<div className="order-context"><span>Regarding order #{orderCtx.id.slice(0,8).toUpperCase()}</span><button type="button" onClick={()=>setOrderCtx(null)} aria-label="Clear order">✕</button></div>}
       {error&&<div className="field-error" style={{padding:'8px 16px'}}>{error}</div>}
       <MessageList messages={messages} meRole="admin" onLike={like}/>
@@ -837,3 +856,48 @@ function Field({label,name,type='text',defaultValue='',value,onChange,options,pl
 }
 
 export default App;
+
+function PillCarousel({children}){
+ const ref=useRef(null);
+ const go=d=>ref.current&&ref.current.scrollBy({left:d*ref.current.clientWidth*.7,behavior:'smooth'});
+ return <div className="pill-carousel"><button type="button" className="pc-btn prev" onClick={()=>go(-1)} aria-label="Previous"><ChevronLeft size={18}/></button><div className="filter-pills" ref={ref}>{children}</div><button type="button" className="pc-btn next" onClick={()=>go(1)} aria-label="Next"><ChevronRight size={18}/></button></div>;
+}
+function NotificationList({notifications,markRead,markAll}){
+ const [tab,setTab]=useState('all');
+ const unread=notifications.filter(n=>!n.is_read).length;
+ const list=tab==='unread'?notifications.filter(n=>!n.is_read):notifications;
+ return <div className="notification-list">
+  <div className="notif-head"><h3><Bell size={18}/> Notifications</h3>{unread>0&&<button className="text-link" onClick={markAll}>Mark all as read</button>}</div>
+  <div className="notif-tabs"><button className={tab==='all'?'on':''} onClick={()=>setTab('all')}>All</button><button className={tab==='unread'?'on':''} onClick={()=>setTab('unread')}>Unread{unread>0&&<em>{unread}</em>}</button></div>
+  {list.map(n=><div key={n.id} className={'notification '+(n.is_read?'read':'unread')} onClick={()=>!n.is_read&&markRead(n.id)}><i className="n-dot"/><div><b>{n.title}</b><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div></div>)}
+  {!list.length&&<p className="muted">{tab==='unread'?'No unread notifications.':'No notifications yet.'}</p>}
+ </div>;
+}
+function AccountMenu({profile,isAdmin,setPage}){
+ const [open,setOpen]=useState(false);const ref=useRef(null);
+ useEffect(()=>{const h=e=>{if(ref.current&&!ref.current.contains(e.target))setOpen(false)};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h);},[]);
+ const go=p=>{setPage(p);setOpen(false);};
+ return <div className="acct" ref={ref}><button className="user-chip" onClick={()=>setOpen(o=>!o)}><UserRound size={16}/><span>{isAdmin?'Admin':(profile?.full_name?.split(' ')[0]||'Account')}</span></button>
+  {open&&<div className="acct-menu"><div className="acct-head"><b>{profile?.full_name||'Account'}</b><small>{profile?.mobile_number||''}</small></div>
+   {isAdmin?<button onClick={()=>go('admin')}>Admin dashboard</button>:<><button onClick={()=>go('orders')}>My orders &amp; notifications</button><button onClick={()=>go('profile')}>Profile settings</button></>}
+   <button onClick={()=>go('appearance')}>Appearance</button></div>}</div>;
+}
+function AppearancePage({theme,setTheme}){
+ const opts=[['light','Light','Bright and clean'],['dark','Dark','Easy on the eyes at night'],['system','System','Match your device']];
+ return <section className="container page-section"><div className="page-title"><h1>Appearance.</h1></div>
+  <div className="settings-card">{opts.map(([k,l,d])=><button key={k} className={'option-choice'+(theme===k?' active':'')} onClick={()=>setTheme(k)}><span className="radio-dot">{theme===k&&<i/>}</span><span className="grow"><b>{l}</b><small>{d}</small></span></button>)}</div></section>;
+}
+function ProfilePage({profile,email,saveProfile,changePassword}){
+ return <section className="container page-section"><div className="page-title"><h1>Profile settings.</h1></div>
+  <div className="settings-grid">
+   <form className="settings-card" onSubmit={saveProfile}><h3>Your details</h3><p className="muted">{email}</p>
+    <Field label="Full name" name="full_name" required defaultValue={profile?.full_name||''}/>
+    <Field label="Mobile number" name="mobile" defaultValue={profile?.mobile_number||''} pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/>
+    <Field label="Facebook account link" name="facebook" type="url" defaultValue={profile?.facebook_url||''} msg="Enter a full link starting with https://"/>
+    <button className="btn btn-green mt-2">Save changes</button></form>
+   <form className="settings-card" onSubmit={changePassword}><h3>Change password</h3>
+    <Field label="New password" name="pw" type="password" required minLength={6}/>
+    <Field label="Confirm new password" name="pw2" type="password" required minLength={6}/>
+    <button className="btn btn-green mt-2">Update password</button></form>
+  </div></section>;
+}
