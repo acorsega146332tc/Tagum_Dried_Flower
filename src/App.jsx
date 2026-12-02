@@ -135,6 +135,20 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
  async function saveSettings(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={shop_name:(fd.get('shop_name')||'').trim()||settings.shop_name,contact_number:(fd.get('contact_number')||'').trim(),facebook_url:(fd.get('facebook_url')||'').trim(),address:(fd.get('address')||'').trim()||settings.address,updated_at:new Date().toISOString()};const {error}=await supabase.from('shop_settings').update(row).eq('id',1);if(error){setNotice(error.message);return;}setSettings(s=>({...s,...row}));setNotice('Shop settings saved.');}
  async function deleteOption(id){if(!confirm('Delete this customization option?'))return;const {error}=await supabase.from('customization_options').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('Option deleted.');}}
  async function deleteFaq(id){if(!confirm('Delete this FAQ question?'))return;const {error}=await supabase.from('chatbot_faqs').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('FAQ deleted.');}}
+ async function deleteCustomer(c){
+ if(!confirm('Remove '+(c.full_name||'this customer')+'? This permanently deletes their account, orders, notifications and chat messages. This cannot be undone.'))return;
+ const {error}=await supabase.rpc('admin_delete_customer',{p_customer:c.id});
+ if(error){setNotice(error.message);return;}
+ await loadData();setNotice('Customer removed.');
+ }
+ async function clearPendingOrders(){
+ const n=orders.filter(o=>o.status==='pending').length;
+ if(!n){setNotice('There are no pending orders to clear.');return;}
+ if(!confirm('Delete all '+n+' pending order(s)? Customers will not be notified. This cannot be undone.'))return;
+ const {data,error}=await supabase.rpc('admin_clear_pending_orders');
+ if(error){setNotice(error.message);return;}
+ await loadData();setNotice((typeof data==='number'?data:n)+' pending order(s) cleared.');
+ }
  const nav=(target,label,Icon)=> <button className={`nav-link ${page===target?'active':''}`} onClick={()=>{setPage(target);setMobileNav(false);}}><Icon size={17}/><span>{label}</span></button>;
  if(loading)return <div className="loading-screen"><img className="loading-logo" src={logo} alt="ordri-bloom"/><p>Preparing something lovely...</p></div>;
  if(!isSupabaseConfigured)return <SetupScreen/>;
@@ -155,8 +169,8 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
    {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} markAll={markAllRead} settings={settings} openChat={o=>{setChatOrder(o);setChatOpen(true);}}/>}
    {inAdmin&&<section className="container"><AdminShell page={page} setPage={setPage} pending={pendingOrders} inboxUnread={inboxUnread} settings={settings}>
     {page==='admin'&&<AdminDashboard profile={profile} products={products} orders={orders} options={options} faqs={faqs} settings={settings} pending={pendingOrders} setAvailability={setAvailability} setSelectedOrder={setSelectedOrder} setPage={setPage} refresh={refresh}/>}
-    {page==='admin-orders'&&<AdminOrders orders={orders} setSelectedOrder={setSelectedOrder}/>}
-    {page==='customers'&&<CustomersAdmin customers={customers}/>}
+    {page==='admin-orders'&&<AdminOrders orders={orders} setSelectedOrder={setSelectedOrder} clearPending={clearPendingOrders}/>}
+    {page==='customers'&&<CustomersAdmin customers={customers} deleteCustomer={deleteCustomer}/>}
     {page==='inbox'&&<InboxAdmin threads={threads} session={session} focus={inboxFocus} clearFocus={()=>setInboxFocus(null)}/>}
     {page==='products'&&<ProductsAdmin products={products} setEditProduct={setEditProduct} deleteProduct={deleteProduct}/>}
     {page==='options'&&<OptionsAdmin options={options} setEditOption={setEditOption} deleteOption={deleteOption}/>}
@@ -498,14 +512,14 @@ function AdminDashboard({profile,products,orders,options,faqs,settings,pending,s
  </>;
 }
 
-function AdminOrders({orders,setSelectedOrder}){
+function AdminOrders({orders,setSelectedOrder,clearPending}){
  const [filter,setFilter]=useState('pending');
  const [q,setQ]=useState('');
  const tabs=[['pending','Pending'],['approved','Approved'],['preparing','Preparing'],['completed','Completed'],['disapproved','Disapproved'],['cancelled','Cancelled'],['all','All orders']];
  const term=q.trim().toLowerCase();
  const list=orders.filter(o=>(filter==='all'||o.status===filter)&&(!term||`${o.id} ${o.customer?.full_name||''} ${o.customer_note||''}`.toLowerCase().includes(term)));
  return <>
-  <div className="admin-heading"><div><h1>Orders</h1></div></div>
+  <div className="admin-heading"><div><h1>Orders</h1></div>{orders.some(o=>o.status==='pending')&&<button className="btn btn-outline-danger" onClick={clearPending}><Trash2 size={16}/> Clear pending orders ({orders.filter(o=>o.status==='pending').length})</button>}</div>
   <div className="admin-panel">
    <div className="admin-toolbar">
     <div className="filter-pills">{tabs.map(([key,label])=><button key={key} className={filter===key?'selected':''} onClick={()=>setFilter(key)}>{label}<span className="pill-count">{key==='all'?orders.length:orders.filter(o=>o.status===key).length}</span></button>)}</div>
@@ -517,19 +531,34 @@ function AdminOrders({orders,setSelectedOrder}){
  </>;
 }
 
+// function CustomersAdmin({customers,deleteCustomer}){
+//  const [q,setQ]=useState('');
+//  const term=q.trim().toLowerCase();
+//  const list=customers.filter(c=>!term||`${c.full_name||''} ${c.mobile_number||''} ${c.facebook_url||''}`.toLowerCase().includes(term));
+//  return <>
+//   <div className="admin-heading"><div><h1>Customers</h1></div></div>
+//   <div className="admin-panel">
+//    <div className="admin-toolbar"><span className="filter-static">{customers.length} registered {customers.length===1?'account':'accounts'}</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search customers"/></label></div>
+//    {list.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Customer</th><th>Mobile</th><th>Facebook</th><th>Role</th><th>Joined</th><th></th></tr></thead><tbody>{list.map(c=><tr key={c.id}><td><b>{c.full_name||'Unnamed customer'}</b></td><td>{c.mobile_number||'—'}</td><td>{safeUrl(c.facebook_url)?<a className="text-link" href={safeUrl(c.facebook_url)} target="_blank" rel="noreferrer">Open profile</a>:<span className="muted">Not provided</span>}</td><td><span className={`status ${c.role==='admin'?'admin':'customer'}`}>{c.role==='admin'?'Admin':'Customer'}</span></td><td>{new Date(c.created_at).toLocaleDateString()}</td><td className="text-end">{c.role!=='admin'&&<button className="icon-btn danger" onClick={()=>deleteCustomer(c)} title="Remove customer"><Trash2 size={16}/></button>}</td></tr>)}</tbody></table></div>
+//    :<div className="empty-state compact"><UserRound size={28}/><h3>No customers found</h3><p>{term?'No accounts match your search.':'Registered customers will appear here.'}</p></div>}
+//   </div>
+//  </>;
+// }
 function CustomersAdmin({customers}){
  const [q,setQ]=useState('');
  const term=q.trim().toLowerCase();
- const list=customers.filter(c=>!term||`${c.full_name||''} ${c.mobile_number||''} ${c.facebook_url||''}`.toLowerCase().includes(term));
+ const shoppers=customers.filter(c=>c.role!=='admin');
+ const list=shoppers.filter(c=>!term||`${c.full_name||''} ${c.mobile_number||''} ${c.facebook_url||''}`.toLowerCase().includes(term));
  return <>
   <div className="admin-heading"><div><h1>Customers</h1></div></div>
   <div className="admin-panel">
-   <div className="admin-toolbar"><span className="filter-static">{customers.length} registered {customers.length===1?'account':'accounts'}</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search customers"/></label></div>
+   <div className="admin-toolbar"><span className="filter-static">{shoppers.length} registered {shoppers.length===1?'account':'accounts'}</span><label className="search-box"><Search size={16}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search customers"/></label></div>
    {list.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Customer</th><th>Mobile</th><th>Facebook</th><th>Role</th><th>Joined</th></tr></thead><tbody>{list.map(c=><tr key={c.id}><td><b>{c.full_name||'Unnamed customer'}</b></td><td>{c.mobile_number||'—'}</td><td>{safeUrl(c.facebook_url)?<a className="text-link" href={safeUrl(c.facebook_url)} target="_blank" rel="noreferrer">Open profile</a>:<span className="muted">Not provided</span>}</td><td><span className={`status ${c.role==='admin'?'admin':'customer'}`}>{c.role==='admin'?'Admin':'Customer'}</span></td><td>{new Date(c.created_at).toLocaleDateString()}</td></tr>)}</tbody></table></div>
    :<div className="empty-state compact"><UserRound size={28}/><h3>No customers found</h3><p>{term?'No accounts match your search.':'Registered customers will appear here.'}</p></div>}
   </div>
  </>;
 }
+
 
 function ProductsAdmin({products,setEditProduct,deleteProduct}){
  const [q,setQ]=useState('');
@@ -635,7 +664,7 @@ function InboxAdmin({threads,session,focus,clearFocus}){
   if(!selectedId)return;
   let alive=true;
   const markRead=()=>supabase.rpc('mark_chat_read',{p_thread:selectedId}).then(()=>{});
-  const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},p=>{
+  const ch=supabase.channel('inbox-'+selectedId).on('postgres_changes',{event:'*',schema:'public',table:'chat_messages',filter:'thread_id=eq.'+selectedId},payload=>{const p=payload;
    if(payload.eventType==='DELETE'){setMessages(prev=>prev.filter(x=>x.id!==payload.old.id));return;}
     const m=p.new;if(!alive||!m||!m.id)return;
    setMessages(prev=>mergeMsgs(prev,[m]));
