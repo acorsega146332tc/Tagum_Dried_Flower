@@ -47,7 +47,7 @@ function friendlyAuthError(error){
 const PH_MOBILE='(0|\\+63)9[0-9 \\-]{9,12}';
 const CHAT_STATUSES=['approved','preparing','completed'];
 const SHOP_ADDRESS='CRX4+F49, Quezon St, Tagum, Davao del Norte';
-const adminPages=['inbox','admin','admin-orders','customers','products','options','flower-options','faqs','settings'];
+const adminPages=['inbox','admin','admin-orders','customers','products','options','faqs','settings'];
 const defaultFlowerAttrs=[['shape',['Rose','Sunflower','Tulip']],['color',['Cream','Blush','Terracotta','Yellow','White','Mixed']],['arrangement',['Center','Far left','Far right']]].flatMap(([kind,names])=>names.map((name,i)=>({id:kind+i,kind,name,is_active:true,sort_order:i})));
 // Most specific preview wins: shape+color+arrangement -> shape+color -> shape+arrangement -> shape
 const findPreview=(previews,f)=>{const m=(s,c,a)=>previews.find(p=>p.shape===s&&(p.color||'')===c&&(p.arrangement||'')===a);return m(f.shape,f.color,f.placement)||m(f.shape,f.color,'')||m(f.shape,'',f.placement)||m(f.shape,'','')||null;};
@@ -175,7 +175,6 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
     {page==='inbox'&&<InboxAdmin threads={threads} session={session} focus={inboxFocus} clearFocus={()=>setInboxFocus(null)}/>}
     {page==='products'&&<ProductsAdmin products={products} setEditProduct={setEditProduct} deleteProduct={deleteProduct}/>}
     {page==='options'&&<OptionsAdmin options={options} setEditOption={setEditOption} deleteOption={deleteOption}/>}
-    {page==='flower-options'&&<FlowerOptionsAdmin options={options} attrs={flowerAttrs} previews={flowerPreviews} reload={loadData} setNotice={setNotice}/>}
     {page==='faqs'&&<FaqsAdmin faqs={faqs} setEditFaq={setEditFaq} deleteFaq={deleteFaq}/>}
     {page==='settings'&&<ShopSettingsPage settings={settings} setAvailability={setAvailability} saveSettings={saveSettings}/>}
    </AdminShell></section>}
@@ -378,7 +377,6 @@ function AdminShell({page,setPage,pending,inboxUnread,settings,children}){
   {key:'customers',label:'Customers',Icon:UserRound},
   {key:'products',label:'Bouquet products',Icon:Package},
   {key:'options',label:'Customization options',Icon:SlidersHorizontal},
-  {key:'flower-options',label:'Flower customization',Icon:Flower2},
   {key:'faqs',label:'Chatbox FAQs',Icon:MessageCircle},
   {key:'settings',label:'Shop settings',Icon:Settings}
  ];
