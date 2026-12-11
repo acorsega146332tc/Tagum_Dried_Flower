@@ -7,27 +7,69 @@ import { Flower2, Sun, Moon, Menu, X, ShoppingBag, UserRound, LogOut, LayoutDash
 
 
 const money = n => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:2}).format(Number(n||0));
-const occasions = ['All bouquets','Wedding','Birthday','Anniversary',"Valentine's Day", "Mother's Day", "Father's Day", 'Graduation','Funeral'];
+// Official bouquet occasions (Funeral removed). Wedding stays because wedding
+// bouquets have their own customize-order flow.
+const occasions = ['All bouquets','All Souls / Saints Day','Teachers Day','Valentines','Graduation',"Mother's Day","Father's Day",'Christmas','Business Grand Openings','Wedding'];
+const productCategories = occasions.slice(1);
+
+// Product name = "Flower Color - Size", built from two dropdowns in the admin form.
+const FLOWER_COLORS = ['Beige','Orange','Green','Blue','Lavender','Purple','Red','Yellow','Pink','Black','White'];
+const SIZES = [
+ {value:'Single',label:'Single'},
+ {value:'Small',label:'Small (4pcs)'},
+ {value:'Large',label:'Large (6pcs)'},
+ {value:'Big Bouquet',label:'Big Bouquet (7pcs)'}
+];
+function parseProductName(name){
+ const parts=(name||'').split(' - ');
+ if(parts.length<2)return null;
+ const color=FLOWER_COLORS.find(c=>c.toLowerCase()===parts[0].trim().toLowerCase());
+ const size=SIZES.find(s=>s.value.toLowerCase()===parts.slice(1).join(' - ').trim().toLowerCase());
+ return color&&size?{color:color,size:size.value}:null;
+}
+const sizeOfProduct=name=>(parseProductName(name)||{}).size||'';
+
+// Groups a customer may customize, in the order they are shown.
+const OPTION_CATEGORIES=['Flower Color','Wrapper','Ribbon','Add-ons','Flower Category','Bouquet Style'];
+const OPTION_GROUP_LABELS={'Flower Color':'Flower colors','Wrapper':'Wrapper paper color','Ribbon':'Ribbons','Add-ons':'Add-ons','Flower Category':'Flower category (with imported fillers)','Bouquet Style':'Bouquet style'};
+const SINGLE_GROUPS=['Flower Color','Wrapper','Ribbon','Bouquet Style'];
+
 const demoProducts = [
- {id:'demo1',name:'Peach ReveRie',description:'Peach roses and soft dried blooms wrapped with care.',category:'Birthday',price:1250,image_url:'https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=900&q=85',is_available:true},
- {id:'demo2',name:'Rose Blush',description:'A gentle blush-toned bouquet for meaningful moments.',category:'Anniversary',price:1450,image_url:'https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=900&q=85',is_available:true},
- {id:'demo3',name:'Ivory Garden',description:'Cream and white blooms in a timeless arrangement.',category:'Wedding',price:1800,image_url:'https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=900&q=85',is_available:true},
- {id:'demo4',name:'Autumn Meadow',description:'Warm seasonal tones with preserved dried flowers.',category:'Birthday',price:1350,image_url:'https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=900&q=85',is_available:true}
+ {id:'demo1',name:'Beige - Small',description:'Soft beige blooms and dried accents wrapped with care.',category:'Valentines',price:1250,image_url:'https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo2',name:'Pink - Large',description:'A gentle blush-toned bouquet for meaningful moments.',category:"Mother's Day",price:1450,image_url:'https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo3',name:'White - Single',description:'Cream and white blooms in a timeless arrangement.',category:'Wedding',price:1800,image_url:'https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=900&q=85',is_available:true},
+ {id:'demo4',name:'Orange - Big Bouquet',description:'Warm seasonal tones with preserved dried flowers.',category:'Christmas',price:1350,image_url:'https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=900&q=85',is_available:true}
+];
+
+// Starter rows for every customize-order group. The same rows are seeded into
+// the database by supabase/migration_10_bouquet_customization.sql.
+const flowerCategorySeeds=[
+ ['Sola flowers',50,'Small ₱50 · Large ₱200'],
+ ['Asian puny',150,'₱150 / pcs'],
+ ['Cofea',150,'₱150 / pcs'],
+ ['Preserved buds - blue',50,'₱50 / pcs · any color'],
+ ['Preserved bloom - blue',100,'₱100 / pcs'],
+ ['Posilies',100,'₱100 / pcs'],
+ ['Corn husk',100,'₱100 / pcs'],
+ ['Cotton balls',50,'₱50 / 1 stem'],
+ ['Cotton flower',50,'₱50 / 1 stem']
 ];
 const defaultOptions = [
- {id:'d1',category:'Dried Flowers',name:'6 pieces – Roses',description:'Rose shape · assorted colors',price:300,is_active:true},
- {id:'d2',category:'Dried Flowers',name:'8 pieces – Roses',description:'Rose shape · assorted colors',price:350,is_active:true},
- {id:'d3',category:'Dried Flowers',name:'12 pieces – Roses',description:'Rose shape · assorted colors',price:400,is_active:true},
- {id:'r1',category:'Ribbon',name:'Satin ribbon',description:'Choose color and thickness in your request',price:30,is_active:true},
- {id:'w1',category:'Wrapper',name:'Classic wrapper',description:'Plastic or newspaper style',price:25,is_active:true},
- {id:'a1',category:'Add-ons',name:'Message card',description:'A short personal note',price:20,is_active:true}
+ ...FLOWER_COLORS.map((c,i)=>({id:'fc'+i,category:'Flower Color',name:c,description:'Flower color',price:0,is_active:true})),
+ ...FLOWER_COLORS.map((c,i)=>({id:'wc'+i,category:'Wrapper',name:c,description:'Wrapper paper color',price:0,is_active:true})),
+ ...['Red','Blue','Yellow'].map((c,i)=>({id:'rb'+i,category:'Ribbon',name:c+' satin ribbon',description:'Satin ribbon',price:0,is_active:true})),
+ {id:'ad0',category:'Add-ons',name:'Bobo balloons',description:'Choose the colors of the small balloons inside',price:150,is_active:true},
+ {id:'ad1',category:'Add-ons',name:'Foil balloons w/ text message',description:'Type your message for the foil balloon',price:100,is_active:true},
+ ...flowerCategorySeeds.map(([name,price,description],i)=>({id:'fl'+i,category:'Flower Category',name,description,price,is_active:true})),
+ {id:'st0',category:'Bouquet Style',name:'Cascade',description:'Cascade bouquet · starts at ₱1,300',price:1300,is_active:true},
+ {id:'st1',category:'Bouquet Style',name:'Round',description:'Round bouquet · starts at ₱1,000',price:1000,is_active:true}
 ];
 const defaultFaqs = [
  {id:'f1',category:'Product Menu',question:'What bouquets do you offer?',answer:'We offer dried flower arrangements for special occasions and wedding bouquets. Browse the catalog to see available designs.'},
  {id:'f2',category:'Shop Availability',question:'Are you accepting orders?',answer:'Please check the shop availability notice on the website. The status is updated by the shop owner.'},
  {id:'f3',category:'Price Range',question:'How can I check the price?',answer:'Each bouquet displays its listed price. Customized bouquets show an estimated total based on the selected components.'},
- {id:'f4',category:'Bouquet Customization',question:'Can I customize a bouquet?',answer:'Yes. Choose from dried flowers, ribbon, wrapper, and add-ons, then describe your preferred colors and arrangement.'},
- {id:'f5',category:'Ordering Process',question:'How do I place an order?',answer:'Browse a bouquet or build a custom one, review your order summary, and submit it for the owner’s approval.'},
+ {id:'f4',category:'Bouquet Customization',question:'Can I customize a bouquet?',answer:'Yes. Open your order summary and tap Customize order under the quantity of the bouquet. You can pick flower colors, wrapper paper color, ribbons and add-ons. Wedding and big bouquet orders choose their flower category (and bouquet style) instead.'},
+ {id:'f5',category:'Ordering Process',question:'How do I place an order?',answer:'Browse a bouquet, review your order summary, choose pickup or delivery, and submit it for the owner’s approval.'},
  {id:'f6',category:'Contact Information',question:'How can I contact the shop?',answer:'After an order is approved, the website will show the shop owner’s contact details and shop address.'}
 ];
 
@@ -52,7 +94,34 @@ const defaultFlowerAttrs=[['shape',['Rose','Sunflower','Tulip']],['color',['Crea
 // Most specific preview wins: shape+color+arrangement -> shape+color -> shape+arrangement -> shape
 const findPreview=(previews,f)=>{const m=(s,c,a)=>previews.find(p=>p.shape===s&&(p.color||'')===c&&(p.arrangement||'')===a);return m(f.shape,f.color,f.placement)||m(f.shape,f.color,'')||m(f.shape,'',f.placement)||m(f.shape,'','')||null;};
 const safeUrl=u=>{const s=(u||'').trim();return /^https?:[/][/]/i.test(s)?s:null;};
-function OrderExtras({order}){const ev=order.event_details||{};const keys=Object.keys(ev).filter(k=>ev[k]);return <>{(order.order_items||[]).filter(i=>i.customization_details?.flower).map(i=>{const d=i.customization_details;return <p key={i.id}><b>{i.item_name}:</b> {[d.flower.shape,d.flower.color,d.flower.placement].filter(Boolean).join(', ')}{Object.entries(d).filter(([k])=>k!=='flower').map(([k,v])=>' · '+k+': '+(v?.name)).join('')}</p>;})}</>;}
+// Admin order review: product photo, the chosen customization list and the
+// price summary for every item of the order.
+function OrderReviewItems({order,products}){
+ const items=order.order_items||[];
+ const imgOf=id=>{const p=products.find(x=>x.id===id);return p?.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=200';};
+ return <>
+  <h6>Bouquets &amp; customization</h6>
+  {items.length?items.map(i=>{
+   const d=i.customization_details||{};
+   const custom=Array.isArray(d.customization)?d.customization:[];
+   return <div className="review-item" key={i.id}>
+    <img src={imgOf(i.product_id)} alt={i.item_name}/>
+    <div className="grow">
+     <b>{i.item_name}</b>
+     <small>Quantity {i.quantity} · Unit price {money(i.unit_price)}</small>
+     {custom.length>0&&<ul className="review-custom">{custom.map((c,k)=><li key={k}><span>{c.category}</span>{c.name}{Number(c.price)>0?` — ${money(c.price)}`:' — included'}</li>)}</ul>}
+     {d.base_price!==undefined&&custom.length>0&&<small className="muted">Bouquet base price {money(d.base_price)}</small>}
+     {Array.isArray(d.boboColors)&&d.boboColors.length>0&&<small className="muted">Bobo balloon colors: {d.boboColors.join(', ')}</small>}
+     {d.foilMessage&&<small className="muted">Foil balloon message: “{d.foilMessage}”</small>}
+     {d.flower&&<ul className="review-custom"><li><span>Flower</span>{[d.flower.shape,d.flower.color,d.flower.placement].filter(Boolean).join(', ')}</li></ul>}
+     {!custom.length&&!d.flower&&<small className="muted">No customization added</small>}
+    </div>
+    <b className="review-total">{money(i.line_total)}</b>
+   </div>;
+  }):<p className="muted">No items recorded.</p>}
+  <div className="total-line"><span>Price summary · {items.reduce((s,i)=>s+i.quantity,0)} item(s)</span><b>{money(order.total_amount)}</b></div>
+ </>;
+}
 const orderType=t=>{if(!t)return '—';const s=t.replace('_',' ');return s.charAt(0).toUpperCase()+s.slice(1);};
 
 function App(){
@@ -92,7 +161,7 @@ useEffect(()=>{
  useEffect(()=>{ if(!session){setProfile(null);setOrders([]);setNotifications([]);return;} loadProfile(); },[session?.user?.id]);
  useEffect(()=>{ if(session && profile) loadData(); },[session?.user?.id,profile?.role]);
  useEffect(()=>{ if(!isAdmin&&adminPages.includes(page))setPage('home'); },[isAdmin,page]);
- useEffect(()=>{ if(isAdmin&&['customize','wedding','summary','orders'].includes(page))setPage('admin'); },[isAdmin,page]);
+ useEffect(()=>{ if(isAdmin&&['customize','wedding','summary','orders'].includes(page))setPage('admin'); else if(!isAdmin&&page==='customize')setPage('home'); },[isAdmin,page]);
  useEffect(()=>{ if(session&&profile&&page==='auth')setPage(profile.role==='admin'?'admin':'home'); },[session,profile,page]);
  async function loadProfile(){ const {data,error}=await supabase.from('profiles').select('*').eq('id',session.user.id).single(); if(error){setNotice('Your profile is not ready. Please contact the administrator.');return;} setProfile(data); }
  async function loadFlowerData(){
@@ -115,14 +184,25 @@ useEffect(()=>{
  const cartTotal=cart.reduce((sum,item)=>sum+item.unit_price*item.quantity,0);
  function addToCart(item){if(isAdmin){setNotice('Admin accounts cannot place orders from their own shop.');return;}setCart(prev=>{const found=prev.find(x=>x.key===item.key);return found?prev.map(x=>x.key===item.key?{...x,quantity:x.quantity+1}:x):[...prev,{...item,quantity:1}]});setNotice('Added to your order summary.');}
  function updateQty(key,delta){setCart(prev=>prev.map(x=>x.key===key?{...x,quantity:Math.max(1,x.quantity+delta)}:x));}
+ function updateCartItem(key,patch){setCart(prev=>prev.map(x=>x.key===key?{...x,...patch}:x));}
  async function submitOrder(e){e.preventDefault();if(isAdmin){setNotice('Admin accounts cannot place orders from their own shop.');return;}if(!session){setNotice('Please log in before submitting an order.');setPage('auth');return;}if(!settings.accepting_orders){setNotice('The shop is currently not accepting new orders.');return;}if(!cart.length){setNotice('Please add a bouquet before submitting.');return;}
-   const fd=new FormData(e.currentTarget);const eventDetails=cart.find(x=>x.type==='wedding')?.details||{};
-   const rpcItems=cart.map(x=>({type:x.type,product_id:x.product_id||null,quantity:x.quantity,details:x.details||{}}));const {error}=await supabase.rpc('place_order',{p_items:rpcItems,p_note:[...cart.filter(x=>x.cardMessage).map(x=>'Message card ('+x.name+'): "'+x.cardMessage+'"'),(fd.get('note')||'').trim()].filter(Boolean).join('\n'),p_event_details:eventDetails});if(error){setNotice(error.message);return;}
+   const fd=new FormData(e.currentTarget);
+   const fulfillment=(fd.get('fulfillment')||'pickup')==='delivery'?'delivery':'pickup';
+   const deliveryAddress=(fd.get('delivery_address')||'').trim();
+   if(fulfillment==='delivery'&&deliveryAddress.length<10){setNotice('Please provide the complete delivery address before submitting.');return;}
+   const eventDetails=cart.find(x=>x.type==='wedding')?.details||{};
+   const rpcItems=cart.map(x=>({type:x.type,product_id:x.product_id||null,quantity:x.quantity,details:x.details||{}}));
+   const p_note=[...cart.filter(x=>x.cardMessage).map(x=>'Message card ('+x.name+'): "'+x.cardMessage+'"'),(fd.get('note')||'').trim()].filter(Boolean).join('\n');
+   let error=null;
+   try{
+    ({error}=await supabase.rpc('place_order',{p_items:rpcItems,p_note,p_event_details:eventDetails,p_fulfillment:fulfillment,p_delivery_address:fulfillment==='delivery'?deliveryAddress:null}));
+   }catch(err){setNotice((err&&err.message)||'Could not submit your order. Refresh the page and try again.');return;}
+   if(error){setNotice(error.message);return;}
    
    
-   setCart([]);setNotice('Your order has been received by Tagum Dried Flower Shop. Please stay tuned for the owner’s response.');setPage('orders');await loadData();
+   setCart([]);setNotice('Your order has been received by Tagum Dried Flower Shop ('+(fulfillment==='delivery'?'Delivery':'Pickup')+'). Please stay tuned for the owner’s response.');setPage('orders');await loadData();
  }
- async function saveProduct(e){e.preventDefault();const fd=new FormData(e.currentTarget);const file=fd.get('image_file');const hasFile=file&&file.size>0;const uploaded=hasFile?await uploadProductImage(file):null;if(hasFile&&!uploaded)return;const row={name:fd.get('name'),description:fd.get('description'),category:fd.get('category'),price:Number(fd.get('price')),image_url:uploaded||fd.get('image_url'),is_available:fd.get('available')==='on'};let result=editProduct?.id?await supabase.from('products').update(row).eq('id',editProduct.id):await supabase.from('products').insert(row);if(result.error){setNotice(result.error.message);return;}setEditProduct(null);await loadData();setNotice('Bouquet saved.');}
+ async function saveProduct(e){e.preventDefault();const fd=new FormData(e.currentTarget);const color=(fd.get('color')||'').trim(),size=(fd.get('size')||'').trim();const name=(color&&size)?color+' - '+size:(editProduct?.name||'').trim();if(!name){setNotice('Please choose a flower color and a size for the product name.');return;}const file=fd.get('image_file');const hasFile=file&&file.size>0;const uploaded=hasFile?await uploadProductImage(file):null;if(hasFile&&!uploaded)return;const row={name,description:fd.get('description'),category:fd.get('category'),price:Number(fd.get('price')),image_url:uploaded||fd.get('image_url'),is_available:fd.get('available')==='on'};let result=editProduct?.id?await supabase.from('products').update(row).eq('id',editProduct.id):await supabase.from('products').insert(row);if(result.error){setNotice(result.error.message);return;}setEditProduct(null);await loadData();setNotice('Bouquet saved.');}
  async function uploadProductImage(file){if(!file)return null;if(file.size>5*1024*1024){setNotice('Image must be 5 MB or smaller.');return null;}const path=`${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g,'-')}`;const {error}=await supabase.storage.from('bouquet-images').upload(path,file,{upsert:true});if(error){setNotice(error.message);return null;}return supabase.storage.from('bouquet-images').getPublicUrl(path).data.publicUrl;}
  async function deleteProduct(id){if(!confirm('Delete this bouquet?'))return;const {error}=await supabase.from('products').delete().eq('id',id);if(error)setNotice(error.message);else{await loadData();setNotice('Bouquet deleted.');}}
  async function saveOption(e){e.preventDefault();const fd=new FormData(e.currentTarget);const row={category:fd.get('category'),name:fd.get('name'),description:fd.get('description'),price:Number(fd.get('price')),is_active:fd.get('active')==='on'};const r=editOption?.id?await supabase.from('customization_options').update(row).eq('id',editOption.id):await supabase.from('customization_options').insert(row);if(r.error){setNotice(r.error.message);return;}setEditOption(null);await loadData();}
@@ -151,12 +231,12 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
  await loadData();setNotice((typeof data==='number'?data:n)+' pending order(s) cleared.');
  }
  const nav=(target,label,Icon)=> <button className={`nav-link ${page===target?'active':''}`} onClick={()=>{setPage(target);setMobileNav(false);}}><Icon size={17}/><span>{label}</span></button>;
- if(loading)return <div className="loading-screen"><img className="loading-logo" src={logo} alt="ordri-bloom"/><p>Preparing something lovely...</p></div>;
+ if(loading)return <div className="loading-screen"><img className="loading-logo" src={logo} alt="Tagum Dried Flowers"/><p>Preparing something lovely...</p></div>;
  if(!isSupabaseConfigured)return <SetupScreen/>;
  return <div className={'app-shell'+(isAdmin?' is-admin':'')}>
   <div className="announce"><span>{settings.accepting_orders?'Handmade dried flower bouquets · Tagum City, Davao del Norte':'New orders are temporarily paused'}</span></div>
-  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><img className="brand-logo" src={logo} alt="ordri-bloom logo"/><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{session&&!isAdmin&&<button className="icon-btn orders-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/>{hasUnread&&<i className="notif-dot"/>}</button>}{!session&&<button className="icon-btn" onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Toggle theme">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>}{session?<><AccountMenu profile={profile} isAdmin={isAdmin} setPage={setPage}/><button className="icon-btn" onClick={()=>setConfirmLogout(true)} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
-  {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{!isAdmin&&nav('customize','Build a bouquet',SlidersHorizontal)}{session&&!isAdmin&&nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
+  <header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><button className="brand" onClick={()=>setPage('home')}><img className="brand-logo" src={logo} alt="Tagum Dried Flowers logo"/><span><b>Tagum Dried Flowers</b><small>by VGC flower shop</small></span></button><nav className="desktop-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin</span></button>}</nav><div className="top-actions">{session&&!isAdmin&&<button className="icon-btn orders-btn" onClick={()=>setPage('orders')} title="My orders"><ClipboardList size={19}/>{hasUnread&&<i className="notif-dot"/>}</button>}{!session&&<button className="icon-btn" onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Toggle theme">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>}{session?<><AccountMenu profile={profile} isAdmin={isAdmin} setPage={setPage}/><button className="icon-btn" onClick={()=>setConfirmLogout(true)} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-green btn-sm" onClick={()=>{setPage('auth');setAuthMode('login')}}>Log in</button>}</div></header>
+  {mobileNav&&<div className="mobile-nav">{nav('home','Home',Leaf)}{nav('catalog','Occasions',Flower2)}{session&&!isAdmin&&nav('orders','My orders',ClipboardList)}{isAdmin&&<button className={`nav-link ${inAdmin?'active':''}`} onClick={()=>{setPage('admin');setMobileNav(false);}}><LayoutDashboard size={17}/><span>Admin workspace</span></button>}</div>}
   {notice&&<NoticeModal text={notice} close={()=>setNotice('')}/>}
   <main>{isAdmin&&!inAdmin&&<div className="admin-banner">You are viewing the storefront as the shop owner. Ordering is disabled for admin accounts.</div>}
    {page==='home'&&<HomePage setPage={setPage} setCategory={setCategory} products={products} accepting={settings.accepting_orders} chatOpen={chatOpen} setChatOpen={setChatOpen} faqs={faqs} chatAnswer={chatAnswer} setChatAnswer={setChatAnswer}/>}
@@ -165,8 +245,7 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
    {page==='profile'&&session&&<ProfilePage profile={profile} email={session.user.email} saveProfile={saveProfile} changePassword={changePassword}/>}
 {page==='appearance'&&<AppearancePage theme={theme} setTheme={setTheme}/>}
 
-   {page==='customize'&&<CustomizePage options={options.filter(o=>o.is_active!==false)} addToCart={addToCart} accepting={settings.accepting_orders} attrs={flowerAttrs} previews={flowerPreviews}/>}
-   {page==='summary'&&<SummaryPage cart={cart} total={cartTotal} updateQty={updateQty} remove={key=>setCart(c=>c.filter(x=>x.key!==key))} submitOrder={submitOrder} accepting={settings.accepting_orders} setPage={setPage}/>}
+   {page==='summary'&&<SummaryPage cart={cart} total={cartTotal} updateQty={updateQty} updateCartItem={updateCartItem} remove={key=>setCart(c=>c.filter(x=>x.key!==key))} submitOrder={submitOrder} accepting={settings.accepting_orders} setPage={setPage} options={options}/>}
    {page==='orders'&&<OrdersPage orders={orders.filter(o=>o.customer_id===session?.user?.id)} notifications={notifications.filter(n=>n.user_id===session?.user?.id)} markRead={markRead} markAll={markAllRead} settings={settings} openChat={o=>{setChatOrder(o);setChatOpen(true);}}/>}
    {inAdmin&&<section className="container"><AdminShell page={page} setPage={setPage} pending={pendingOrders} inboxUnread={inboxUnread} settings={settings}>
     {page==='admin'&&<AdminDashboard profile={profile} products={products} orders={orders} options={options} faqs={faqs} settings={settings} pending={pendingOrders} setAvailability={setAvailability} setSelectedOrder={setSelectedOrder} setPage={setPage} refresh={refresh}/>}
@@ -180,7 +259,7 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
    </AdminShell></section>}
   </main>
   <footer className="footer"><div className="container footer-grid">
-   <div className="footer-brand"><div className="brand"><img className="brand-logo" src={logo} alt="ordri-bloom logo"/><span><b>ordri-bloom</b><small>TAGUM DRIED FLOWER</small></span></div><p>Thoughtful dried flower arrangements, made for meaningful moments.</p></div>
+   <div className="footer-brand"><div className="brand"><img className="brand-logo" src={logo} alt="Tagum Dried Flowers logo"/><span><b>Tagum Dried Flowers</b><small>by VGC flower shop</small></span></div><p>Thoughtful dried flower arrangements, made for meaningful moments.</p></div>
    <div className="footer-contact"><h4>Visit &amp; contact</h4><ul>
     <li><span>Address</span><a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(SHOP_ADDRESS)} target="_blank" rel="noreferrer">{SHOP_ADDRESS}</a></li>
     <li><span>Contact number</span>{(settings.contact_number||'').trim()?<a href={'tel:'+settings.contact_number.replace(/[^0-9+]/g,'')}>{settings.contact_number}</a>:<em>Not available yet</em>}</li>
@@ -190,16 +269,16 @@ async function changePassword(e){e.preventDefault();const form=e.currentTarget;c
   </div></footer>
   {!isAdmin&&<ChatWidget open={chatOpen} setOpen={setChatOpen} faqs={faqs} session={session} chatOrder={chatOrder} clearChatOrder={()=>setChatOrder(null)} goLogin={()=>{setChatOpen(false);setAuthMode('login');setPage('auth');}}/>}
   {cart.length>0&&!isAdmin&&<button className="floating-cart" onClick={()=>setPage('summary')}><ShoppingBag size={18}/> Order summary <span>{cart.length}</span><b>{money(cartTotal)}</b></button>}
-  {confirmLogout&&<Modal title="Log out?" close={()=>setConfirmLogout(false)}><p>Are you sure you want to log out of your account?</p><div className="admin-form-actions"><button className="btn btn-green" onClick={async()=>{setConfirmLogout(false);await signOut();}}>Yes, log out</button><button className="btn btn-outline-green" onClick={()=>setConfirmLogout(false)}>Stay logged in</button></div></Modal>}
-  {editProduct&&<Modal title={editProduct.id?'Edit bouquet':'Add bouquet'} close={()=>setEditProduct(null)}><form onSubmit={saveProduct} className="form-grid"><Field label="Product name" name="name" defaultValue={editProduct.name}/><Field label="Occasion category" name="category" defaultValue={editProduct.category||'Birthday'} options={['Birthday','Anniversary',"Valentine's Day","Mother's Day","Father's Day",'Graduation','Funeral','Wedding']}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editProduct.price||0}/><Field label="Image URL" name="image_url" defaultValue={editProduct.image_url||''} wide/><label className="field wide"><span>Or upload a photo (max 5 MB)</span><input className="form-control" type="file" name="image_file" accept="image/*"/></label><Field label="Description" name="description" defaultValue={editProduct.description||''} wide/><label className="checkline"><input type="checkbox" name="available" defaultChecked={editProduct.is_available!==false}/> Available to customers</label><button className="btn btn-green" type="submit">Save bouquet</button></form></Modal>}
-  {editOption&&<Modal title={editOption.id?'Edit option':'Add customization option'} close={()=>setEditOption(null)}><form onSubmit={saveOption} className="form-grid"><Field label="Category" name="category" defaultValue={editOption.category||'Dried Flowers'} options={['Dried Flowers','Ribbon','Wrapper','Add-ons']}/><Field label="Option name" name="name" defaultValue={editOption.name}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editOption.price||0}/><Field label="Description" name="description" defaultValue={editOption.description||''} wide/><label className="checkline"><input type="checkbox" name="active" defaultChecked={editOption.is_active!==false}/> Active</label><button className="btn btn-green">Save option</button></form></Modal>}
+  {confirmLogout&&<Modal title="Log out?" close={()=>setConfirmLogout(false)}><p>Are you sure you want to log out of your account?</p><div className="admin-form-actions"><button className="btn btn-outline-green" onClick={()=>setConfirmLogout(false)}>Stay logged in</button><button className="btn btn-green" onClick={async()=>{setConfirmLogout(false);await signOut();}}>Yes, log out</button></div></Modal>}
+  {editProduct&&<Modal title={editProduct.id?'Edit bouquet':'Add bouquet'} close={()=>setEditProduct(null)}><form onSubmit={saveProduct} className="form-grid"><ProductNameFields name={editProduct.name}/><Field label="Occasion category" name="category" defaultValue={editProduct.category||productCategories[0]} options={productCategories}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editProduct.price||0}/><Field label="Image URL" name="image_url" defaultValue={editProduct.image_url||''} wide/><label className="field wide"><span>Or upload a photo (max 5 MB)</span><input className="form-control" type="file" name="image_file" accept="image/*"/></label><Field label="Description" name="description" defaultValue={editProduct.description||''} wide/><label className="checkline"><input type="checkbox" name="available" defaultChecked={editProduct.is_available!==false}/> Available to customers</label><button className="btn btn-green" type="submit">Save bouquet</button></form></Modal>}
+  {editOption&&<Modal title={editOption.id?'Edit option':'Add customization option'} close={()=>setEditOption(null)}><form onSubmit={saveOption} className="form-grid"><Field label="Category" name="category" defaultValue={editOption.category||OPTION_CATEGORIES[0]} options={OPTION_CATEGORIES}/><Field label="Option name" name="name" defaultValue={editOption.name}/><Field label="Price (₱)" name="price" type="number" min="0" step="0.01" required defaultValue={editOption.price||0}/><Field label="Description" name="description" defaultValue={editOption.description||''} placeholder="Short note or pricing, e.g. ₱150 per piece" wide/><label className="checkline"><input type="checkbox" name="active" defaultChecked={editOption.is_active!==false}/> Active</label><button className="btn btn-green">Save option</button></form></Modal>}
   {editFaq&&<Modal title={editFaq.id?'Edit FAQ':'Add FAQ'} close={()=>setEditFaq(null)}><form onSubmit={saveFaq} className="form-grid"><Field label="Category" name="category" defaultValue={editFaq.category||'Product Menu'} options={['Product Menu','Shop Availability','Price Range','Bouquet Customization','Ordering Process','Contact Information']}/><Field label="Question" name="question" defaultValue={editFaq.question||''} wide/><Field label="Answer" name="answer" defaultValue={editFaq.answer||''} wide/><label className="checkline"><input type="checkbox" name="active" defaultChecked={editFaq.is_active!==false}/> Active</label><button className="btn btn-green">Save FAQ</button></form></Modal>}
-  {selectedOrder&&<Modal title={`Order ${selectedOrder.id.slice(0,8).toUpperCase()}`} close={()=>setSelectedOrder(null)}><div className="order-detail"><p><b>Customer:</b> {selectedOrder.customer?.full_name||selectedOrder.customer_id}</p><p><b>Mobile:</b> {selectedOrder.customer?.mobile_number||'Not provided'}</p><p><b>Facebook:</b> {safeUrl(selectedOrder.customer?.facebook_url)?<a href={safeUrl(selectedOrder.customer?.facebook_url)} target="_blank" rel="noreferrer">{selectedOrder.customer.facebook_url}</a>:'Not provided'}</p><p><b>Order date:</b> {new Date(selectedOrder.created_at).toLocaleString()}</p><p><b>Total:</b> {money(selectedOrder.total_amount)}</p><p><b>Type:</b> {selectedOrder.order_type?.replace('_',' ')}</p><p><b>Customer note:</b> {selectedOrder.customer_note||'None'}</p><h6>Items</h6>{(selectedOrder.order_items||[]).map(i=><div className="order-item" key={i.id}><span>{i.item_name} × {i.quantity}</span><b>{money(i.line_total)}</b></div>)}<OrderExtras order={selectedOrder}/>{CHAT_STATUSES.includes(selectedOrder.status)&&<button className="btn btn-outline-green w-100 mt-3" onClick={()=>{setInboxFocus({customerId:selectedOrder.customer_id,orderId:selectedOrder.id,customer:selectedOrder.customer});setSelectedOrder(null);setPage('inbox');}}>Chat with customer</button>}<OrderStatusActions order={selectedOrder} decide={decideOrder}/>{selectedOrder.status==='pending'&&<div className="d-flex gap-2 mt-4"><button className="btn btn-green flex-fill" onClick={()=>decideOrder(selectedOrder,'approved')}><Check size={16}/> Approve</button><button className="btn btn-outline-danger flex-fill" onClick={()=>decideOrder(selectedOrder,'disapproved')}><XCircle size={16}/> Disapprove</button></div>}</div></Modal>}
+  {selectedOrder&&<Modal title={`Order ${selectedOrder.id.slice(0,8).toUpperCase()}`} close={()=>setSelectedOrder(null)}><div className="order-detail"><p><b>Customer:</b> {selectedOrder.customer?.full_name||selectedOrder.customer_id}</p><p><b>Mobile:</b> {selectedOrder.customer?.mobile_number||'Not provided'}</p><p><b>Facebook:</b> {safeUrl(selectedOrder.customer?.facebook_url)?<a href={safeUrl(selectedOrder.customer?.facebook_url)} target="_blank" rel="noreferrer">{selectedOrder.customer.facebook_url}</a>:'Not provided'}</p><p><b>Order date:</b> {new Date(selectedOrder.created_at).toLocaleString()}</p><p><b>Total:</b> {money(selectedOrder.total_amount)}</p><p><b>Type:</b> {selectedOrder.order_type?.replace('_',' ')}</p><p><b>Fulfillment:</b> {selectedOrder.fulfillment==='delivery'?'Delivery':selectedOrder.fulfillment==='pickup'?'Pickup':'Not specified'}{selectedOrder.fulfillment==='delivery'&&selectedOrder.delivery_address?<><br/><b>Delivery address:</b> {selectedOrder.delivery_address}</>:''}</p><p><b>Customer note:</b> {selectedOrder.customer_note||'None'}</p><OrderReviewItems order={selectedOrder} products={products}/>{CHAT_STATUSES.includes(selectedOrder.status)&&<button className="btn btn-outline-green w-100 mt-3" onClick={()=>{setInboxFocus({customerId:selectedOrder.customer_id,orderId:selectedOrder.id,customer:selectedOrder.customer});setSelectedOrder(null);setPage('inbox');}}>Chat with customer</button>}<OrderStatusActions order={selectedOrder} decide={decideOrder}/>{selectedOrder.status==='pending'&&<div className="d-flex gap-2 mt-4"><button className="btn btn-green flex-fill" onClick={()=>decideOrder(selectedOrder,'approved')}><Check size={16}/> Approve</button><button className="btn btn-outline-danger flex-fill" onClick={()=>decideOrder(selectedOrder,'disapproved')}><XCircle size={16}/> Disapprove</button></div>}</div></Modal>}
  </div>;
 }
 
-function SetupScreen(){return <div className="setup-wrap"><div className="setup-card"><div className="brand-mark large"><Flower2 size={32}/></div><h1>Connect your Supabase project</h1><p>ORDRI-BLOOM is ready. Add your Supabase project URL and anon key to a <code>.env</code> file, then run the SQL setup script included in this project.</p><ol><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>.</li><li>Run <code>supabase/schema.sql</code> in the Supabase SQL Editor.</li><li>Create your owner account and promote it to admin using the SQL command in README.</li></ol></div></div>}
-function HomePage({setPage,setCategory,products,accepting,chatOpen,setChatOpen,faqs,chatAnswer,setChatAnswer}){return <><section className="hero container"><div className="hero-copy"><h1>For the moments<br/>words aren’t enough.</h1><p>Dried flower bouquets made to order in Tagum City.</p><div className="hero-actions"><button className="btn btn-green" onClick={()=>setPage('catalog')}>Explore bouquets <ArrowRight size={16}/></button><span className={`availability ${accepting?'open':'closed'}`}><i/> {accepting?'Shop is accepting orders':'Orders temporarily closed'}</span></div></div><div className="hero-image"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1300&q=90"/></div></section><section className="container section-block"><div className="section-heading"><div><h2>A bouquet for every chapter.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>Explore the shop <ArrowRight size={15}/></button></div><div className="category-cards"><button onClick={()=>setPage('catalog')} className="category-card"><img src="https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=800&q=85"/><span><b>Everyday & special occasions</b><i>Birthdays, anniversaries, and simply because.</i></span></button><button onClick={()=>{setCategory&&setCategory('Wedding');setPage('catalog');}} className="category-card"><img src="https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=800&q=85"/><span><b>Wedding flowers</b><i>A floral story made for your wedding day.</i></span></button><button onClick={()=>setPage('customize')} className="category-card"><img src="https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=800&q=85"/><span><b>Build a bouquet</b><i>Choose your flowers, ribbon, wrapper and details.</i></span></button></div></section><section className="container mini-products"><div className="section-heading"><div><h2>Thoughtful picks.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>View all <ArrowRight size={15}/></button></div><ProductCarousel products={products.filter(p=>p.is_available!==false)}/></section></>}
+function SetupScreen(){return <div className="setup-wrap"><div className="setup-card"><div className="brand-mark large"><Flower2 size={32}/></div><h1>Connect your Supabase project</h1><p>Tagum Dried Flowers is ready. Add your Supabase project URL and anon key to a <code>.env</code> file, then run the SQL setup script included in this project.</p><ol><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>.</li><li>Run <code>supabase/schema.sql</code> in the Supabase SQL Editor.</li><li>Create your owner account and promote it to admin using the SQL command in README.</li></ol></div></div>}
+function HomePage({setPage,setCategory,products,accepting,chatOpen,setChatOpen,faqs,chatAnswer,setChatAnswer}){return <><section className="hero container"><div className="hero-copy"><h1>For the moments<br/>words aren’t enough.</h1><p>Dried flower bouquets made to order in Tagum City.</p><div className="hero-actions"><button className="btn btn-green" onClick={()=>setPage('catalog')}>Explore bouquets <ArrowRight size={16}/></button><span className={`availability ${accepting?'open':'closed'}`}><i/> {accepting?'Shop is accepting orders':'Orders temporarily closed'}</span></div></div><div className="hero-image"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1300&q=90"/></div></section><section className="container section-block"><div className="section-heading"><div><h2>A bouquet for every chapter.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>Explore the shop <ArrowRight size={15}/></button></div><div className="category-cards"><button onClick={()=>setPage('catalog')} className="category-card"><img src="https://images.unsplash.com/photo-1494972308805-463bc619d34e?auto=format&fit=crop&w=800&q=85"/><span><b>Everyday & special occasions</b><i>Birthdays, anniversaries, and simply because.</i></span></button><button onClick={()=>{setCategory&&setCategory('Wedding');setPage('catalog');}} className="category-card"><img src="https://images.unsplash.com/photo-1523438885200-e635ba2c371e?auto=format&fit=crop&w=800&q=85"/><span><b>Wedding flowers</b><i>A floral story made for your wedding day.</i></span></button><button onClick={()=>setPage('catalog')} className="category-card"><img src="https://images.unsplash.com/photo-1487530811176-3780de880c2d?auto=format&fit=crop&w=800&q=85"/><span><b>Customize your bouquet</b><i>Tap Customize order in your order summary to choose colors, wrapper and ribbons.</i></span></button></div></section><section className="container mini-products"><div className="section-heading"><div><h2>Thoughtful picks.</h2></div><button className="text-link" onClick={()=>setPage('catalog')}>View all <ArrowRight size={15}/></button></div><ProductCarousel products={products.filter(p=>p.is_available!==false)}/></section></>}
 
 const QUICK_REPLIES=[
  {q:'Bouquet pricing',a:'Every bouquet shows its listed price. For a custom bouquet, the builder adds up your chosen flowers, ribbon, wrapper and add-ons into an estimated total. The owner confirms the final price when reviewing your order.'},
@@ -330,7 +409,7 @@ function ChatWidget({open,setOpen,faqs,session,goLogin,chatOrder,clearChatOrder}
  return <div className="chat-widget">
   <button className="chat-launch" onClick={()=>setOpen(!open)}><MessageCircle size={18}/>{open?'Close assistant':'Ask our assistant'}{!open&&unread>0&&<span className="chat-badge">{unread}</span>}</button>
   {open&&<div className="chat-panel">
-   <div className="chat-head"><div><b>{view==='live'?'Message the owner':'ordri-bloom assistant'}</b></div><button onClick={()=>setOpen(false)}><X size={17}/></button></div>
+   <div className="chat-head"><div><b>{view==='live'?'Message the owner':'Tagum Dried Flowers assistant'}</b></div><button onClick={()=>setOpen(false)}><X size={17}/></button></div>
    {view==='live'&&session?<div className="chat-body live"><LiveChat session={session} onBack={()=>setView('faq')} order={chatOrder} onClearOrder={clearChatOrder}/></div>
    :<div className="chat-body" ref={bodyRef}>
     <div className="chat-bubble">Hi! Tap a question below, or message the owner directly.</div>
@@ -345,18 +424,139 @@ function ChatWidget({open,setOpen,faqs,session,goLogin,chatOrder,clearChatOrder}
   </div>}
  </div>;
 }
-function AuthPage({mode,setMode,signIn,register,error}){return <section className="auth-wrap"><div className="auth-art"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1000&q=90"/><div><h2>Flowers that<br/>feel like you.</h2></div></div><div className="auth-form"><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1>{error&&<div className="alert alert-danger py-2">{error}</div>}{mode==='login'?<form onSubmit={signIn}><Field label="Email address" name="email" type="email"/><Field label="Password" name="password" type="password"/><button className="btn btn-green w-100 mt-3">Log in</button></form>:<form onSubmit={register}><Field label="Full name" name="name"/><Field label="Email address" name="email" type="email"/><Field label="Mobile number" name="mobile" placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/><Field label="Facebook account link" name="facebook" type="url" placeholder="https://facebook.com/your-profile" msg="Enter a full link starting with https://"/><div className="form-grid two"><Field label="Password" name="password" type="password" minLength={6}/><Field label="Confirm password" name="confirm" type="password" required/></div><button className="btn btn-green w-100 mt-3">Create account</button></form>}<p className="auth-switch">{mode==='login'?"New to ordri-bloom?":"Already have an account?"} <button onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create an account':'Log in'}</button></p></div></section>}
-function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><PillCarousel>{occasions.map(c=><button className={category===c?'selected':''} onClick={e=>{setCategory(c);e.currentTarget.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});}} key={c}>{c}</button>)}</PillCarousel><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
-function CustomizePage({options,addToCart,accepting}){
- const [chosen,setChosen]=useState({});
- const [cardMsg,setCardMsg]=useState('');
- const selected=Object.values(chosen).filter(Boolean).map(o=>options.find(x=>x.id===o.id)).filter(o=>o&&o.is_in_stock!==false);
- const total=selected.reduce((s,o)=>s+Number(o.price),0);
- const needsCard=selected.some(o=>o.category==='Add-ons'&&/card/i.test(o.name));
- const groups=['Dried Flowers','Ribbon','Wrapper','Add-ons'];
- return <section className="container page-section"><div className="page-title"><h1>Build a bouquet.</h1><blockquote className="recommend-note">“Recommended for Weddings.”</blockquote></div><div className="custom-layout"><div className="custom-options"><div className="custom-group"><h3>Dried flowers</h3>{options.filter(o=>o.category==='Dried Flowers').map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}</div>{groups.slice(1).map(g=><div className="custom-group" key={g}><h3>{g}</h3>{options.filter(o=>o.category===g).map(o=><OptionChoice key={o.id} option={o} chosen={chosen} setChosen={setChosen}/>)}{g==='Add-ons'&&needsCard&&<CardMessageBox value={cardMsg} onChange={setCardMsg}/>}</div>)}</div><aside className="custom-summary"><p><b>Custom bouquet</b></p><div className="summary-lines">{selected.map(o=><div key={o.id}><span>{o.name}</span><b>{money(o.price)}</b></div>)}</div><div className="total-line"><span>Estimated total</span><b>{money(total)}</b></div><button className="btn btn-green w-100 mt-3" disabled={!selected.length||!accepting||(needsCard&&!cardMsg.trim())} onClick={()=>addToCart({key:'custom-'+Date.now(),type:'custom',name:'Custom bouquet',unit_price:total,cardMessage:needsCard?cardMsg.trim():'',details:{...Object.fromEntries(selected.map(o=>[o.category,o]))}})}>Add to order <ArrowRight size={16}/></button><small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small></aside></div></section>}
-function OptionChoice({option,chosen,setChosen}){const out=option.is_in_stock===false;const active=!out&&chosen[option.category]?.id===option.id;return <button type="button" disabled={out} className={'option-choice'+(active?' active':'')+(out?' out':'')} onClick={()=>setChosen({...chosen,[option.category]:active?null:option})}><span className="radio-dot">{active&&<i/>}</span><span className="grow"><b>{option.name}</b><small>{option.description}</small></span>{out?<em className="stock-tag">Out of stock</em>:<strong>{money(option.price)}</strong>}</button>}
-function SummaryPage({cart,total,updateQty,remove,submitOrder,accepting,setPage}){return <section className="container page-section"><div className="page-title"><h1>Order summary.</h1></div>{!cart.length?<div className="empty-state"><ShoppingBag size={34}/><h3>Your order is waiting for flowers.</h3><button className="btn btn-green" onClick={()=>setPage('catalog')}>Browse bouquets</button></div>:<div className="summary-layout"><div className="summary-list">{cart.map(item=><div className="summary-item" key={item.key}><div className="item-thumb"><Flower2 size={25}/></div><div className="grow"><b>{item.name}</b><small>{item.type==='custom'?'Customized arrangement':item.details?.category}</small>{item.cardMessage&&<small>Card message: “{item.cardMessage}”</small>}<strong>{money(item.unit_price)}</strong></div><div className="qty-control"><button onClick={()=>updateQty(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>updateQty(item.key,1)}><Plus size={13}/></button></div><button className="icon-btn danger" onClick={()=>remove(item.key)}><Trash2 size={16}/></button></div>)}</div><aside className="checkout-card"><h3>Order total</h3><div className="total-line"><span>Subtotal</span><b>{money(total)}</b></div><div className="total-line"><span>Final total</span><b>{money(total)}</b></div><form onSubmit={submitOrder}><label className="field-label">Additional notes</label><textarea name="note" className="form-control" rows="3" placeholder="Share any details the owner should know..."/><button className="btn btn-green w-100 mt-3" disabled={!accepting}>Submit order for approval <ArrowRight size={16}/></button></form><small className="muted d-block mt-3">No online payment is collected. The owner reviews each request and arranges payment directly after approval. A wedding budget is not a confirmed price.</small></aside></div>}</section>}
+function AuthPage({mode,setMode,signIn,register,error}){return <section className="auth-wrap"><div className="auth-art"><img src="https://images.unsplash.com/photo-1520763185298-1b434c919102?auto=format&fit=crop&w=1000&q=90"/><div><h2>Flowers that<br/>feel like you.</h2></div></div><div className="auth-form"><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1>{error&&<div className="alert alert-danger py-2">{error}</div>}{mode==='login'?<form onSubmit={signIn}><Field label="Email address" name="email" type="email"/><Field label="Password" name="password" type="password"/><button className="btn btn-green w-100 mt-3">Log in</button></form>:<form onSubmit={register}><Field label="Full name" name="name"/><Field label="Email address" name="email" type="email"/><Field label="Mobile number" name="mobile" placeholder="09XX XXX XXXX" pattern={PH_MOBILE} msg="Enter a valid PH mobile number, e.g. 0917 123 4567."/><Field label="Facebook account link" name="facebook" type="url" placeholder="https://facebook.com/your-profile" msg="Enter a full link starting with https://"/><div className="form-grid two"><Field label="Password" name="password" type="password" minLength={6}/><Field label="Confirm password" name="confirm" type="password" required/></div><button className="btn btn-green w-100 mt-3">Create account</button></form>}<p className="auth-switch">{mode==='login'?"New to Tagum Dried Flowers?":"Already have an account?"} <button onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create an account':'Log in'}</button></p></div></section>}
+function CatalogPage({products,category,setCategory,search,setSearch,addToCart,setPage,accepting}){return <section className="container page-section"><div className="page-title"><h1>Say it with something lovely.</h1><span className={`availability ${accepting?'open':'closed'}`}><i/>{accepting?'Accepting orders today':'Not accepting orders right now'}</span></div><div className="catalog-tools"><PillCarousel>{occasions.map(c=><button className={category===c?'selected':''} onClick={e=>{setCategory(c);e.currentTarget.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});}} key={c}>{c}</button>)}</PillCarousel><label className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search bouquets"/></label></div>{products.length?<div className="product-grid catalog-grid">{products.map(p=><article className="product-card" key={p.id}><div className="product-photo"><img src={p.image_url||'https://images.unsplash.com/photo-1494972308805-463bc619d34e?w=600'}/><span className="photo-tag">{p.category}</span></div><div className="product-info"><b>{p.name}</b><p>{p.description}</p><div><strong>{money(p.price)}</strong><button className="text-link" disabled={!accepting} onClick={()=>addToCart({key:`product-${p.id}`,type:'product',product_id:p.id,name:p.name,unit_price:Number(p.price),details:{category:p.category,size:sizeOfProduct(p.name),base_price:Number(p.price)}})}>Add to order <Plus size={15}/></button></div></div></article>)}</div>:<div className="empty-state"><Flower2 size={32}/><h3>No bouquets found</h3><p>Try another occasion or search term.</p></div>}</section>}
+// ---------------------------------------------------------------------
+// "Customize order" — opened from the order summary, right under the
+// quantity controls of an order item. Which groups appear depends on the
+// bouquet: wedding bouquets, big bouquets and standard bouquets differ.
+// ---------------------------------------------------------------------
+function CustomizeOrderModal({item,options,onClose,onSave}){
+ const category=item.details?.category||'';
+ const size=item.details?.size||sizeOfProduct(item.name);
+ const mode=category==='Wedding'?'wedding':size==='Big Bouquet'?'big':'standard';
+ const active=(options||[]).filter(o=>o.is_active!==false);
+ const rows=cat=>active.filter(o=>o.category===cat);
+ const prev=Array.isArray(item.details?.customization)?item.details.customization:[];
+ const [single,setSingle]=useState(()=>{const s={};prev.forEach(c=>{if(SINGLE_GROUPS.includes(c.category))s[c.category]=c.id;});return s;});
+ const [multi,setMulti]=useState(()=>{const m={};prev.forEach(c=>{if(c.category==='Add-ons'||c.category==='Flower Category')(m[c.category]=m[c.category]||[]).push(c.id);});return m;});
+ const [boboColors,setBoboColors]=useState(()=>Array.isArray(item.details?.boboColors)?item.details.boboColors:[]);
+ const [foilMessage,setFoilMessage]=useState(item.details?.foilMessage||'');
+ const groups=mode==='wedding'
+  ?[{cat:'Bouquet Style',required:true,note:'Choose one style for your wedding bouquet.'},{cat:'Flower Category',multi:true,required:true,note:'Choose one or more — each choice is added to the price.'}]
+  :mode==='big'
+  ?[{cat:'Flower Category',multi:true,note:'Choose one or more — each choice is added to the price.'},{cat:'Wrapper'},{cat:'Ribbon'},{cat:'Add-ons',multi:true}]
+  :[{cat:'Flower Color'},{cat:'Wrapper'},{cat:'Ribbon'},{cat:'Add-ons',multi:true}];
+ const isMulti=cat=>groups.some(g=>g.cat===cat&&g.multi);
+ const ids=cat=>isMulti(cat)?(multi[cat]||[]):(single[cat]?[single[cat]]:[]);
+ const chosen=groups.flatMap(g=>ids(g.cat).map(id=>rows(g.cat).find(o=>o.id===id)).filter(Boolean));
+ const base=Number(item.details?.base_price!==undefined?item.details.base_price:item.unit_price);
+ const total=base+chosen.reduce((s,o)=>s+Number(o.price||0),0);
+ const addonNames=chosen.filter(o=>o.category==='Add-ons').map(o=>o.name||'');
+ const hasBobo=addonNames.some(n=>/bobo/i.test(n));
+ const hasFoil=addonNames.some(n=>/foil/i.test(n));
+ const toggle=(cat,id)=>{if(isMulti(cat))setMulti(m=>{const cur=m[cat]||[];return {...m,[cat]:cur.includes(id)?cur.filter(x=>x!==id):[...cur,id]};});else setSingle(s=>({...s,[cat]:s[cat]===id?undefined:id}));};
+ const missing=groups.filter(g=>g.required&&!ids(g.cat).length).map(g=>g.cat);
+ const blocked=missing.length>0||(hasFoil&&!foilMessage.trim());
+ const save=()=>{if(blocked)return;onSave({unit_price:total,details:{...(item.details||{}),size,base_price:base,customization:chosen.map(o=>({category:o.category,id:o.id,name:o.name,price:Number(o.price||0)})),boboColors:hasBobo?boboColors:[],foilMessage:hasFoil?foilMessage.trim():''}});};
+ const groupLabel=cat=>OPTION_GROUP_LABELS[cat]||cat;
+ return <Modal wide title={'Customize order · '+item.name} close={onClose}>
+  <div className="custom-layout">
+   <div className="custom-options">
+    <p className="muted">Customizing the <b>{size||'selected'}</b> bouquet for the <b>{category||'selected'}</b> occasion. Choose as many details as you like.</p>
+    {groups.map(g=>{
+     const list=rows(g.cat);
+     const chips=['Flower Color','Wrapper','Ribbon','Bouquet Style'].includes(g.cat);
+     return <div className="custom-group" key={g.cat}>
+      <h3>{groupLabel(g.cat)}{g.required&&<em className="req-tag">Required</em>}</h3>
+      {g.note&&<p>{g.note}</p>}
+      {list.length?(chips
+       ?<div className="chip-grid">{list.map(o=>{const on=ids(g.cat).includes(o.id);return <button type="button" key={o.id} className={'chip'+(on?' on':'')} onClick={()=>toggle(g.cat,o.id)}>{o.name}</button>;})}</div>
+       :<div className="option-list">{list.map(o=>{const on=ids(g.cat).includes(o.id);const out=o.is_in_stock===false;return <button type="button" key={o.id} className={'option-choice'+(on?' active':'')+(out?' out':'')} disabled={out} onClick={()=>toggle(g.cat,o.id)}><span className="radio-dot">{on&&<i/>}</span><span className="grow"><b>{o.name}</b>{o.description&&<small>{o.description}</small>}</span>{out?<em className="stock-tag">Out of stock</em>:<strong>{Number(o.price)>0?money(o.price):'Included'}</strong>}</button>;})}</div>)
+      :<small className="muted">No options available yet.</small>}
+     </div>;
+    })}
+    {hasBobo&&<div className="addon-extra"><b>Colors of the small balloons inside the bobo balloon</b><div className="chip-grid">{FLOWER_COLORS.map(c=>{const on=boboColors.includes(c);return <button type="button" key={c} className={'chip'+(on?' on':'')} onClick={()=>setBoboColors(v=>v.includes(c)?v.filter(x=>x!==c):[...v,c])}>{c}</button>;})}</div>{!boboColors.length&&<small className="field-error">Pick at least one color.</small>}</div>}
+    {hasFoil&&<div className="addon-extra"><b>Message on the foil balloon</b><textarea rows="2" maxLength={120} value={foilMessage} onChange={e=>setFoilMessage(e.target.value)} placeholder="Type the text for the foil balloon..."/><small className="muted">{foilMessage.length}/120 · required</small></div>}
+   </div>
+   <aside className="custom-summary">
+    <p><b>Price summary</b></p>
+    <div className="summary-lines">
+     <div><span>Bouquet base price</span><b>{money(base)}</b></div>
+     {chosen.map(o=><div key={o.id}><span>{o.name}</span><b>{Number(o.price)>0?money(o.price):'Included'}</b></div>)}
+    </div>
+    <div className="total-line"><span>Item total</span><b>{money(total)}</b></div>
+    <button className="btn btn-green w-100 mt-3" disabled={blocked} onClick={save}>Save customization <ArrowRight size={16}/></button>
+    {missing.length>0&&<small className="field-error d-block mt-2">Please choose: {missing.map(groupLabel).join(', ')}.</small>}
+    {hasFoil&&!foilMessage.trim()&&<small className="field-error d-block mt-2">Please type the foil balloon message.</small>}
+    <small className="muted d-block mt-2">Final details and availability are subject to owner approval.</small>
+   </aside>
+  </div>
+ </Modal>;
+}
+
+// Product name is never typed: it is built from two dropdowns as "Color - Size".
+function ProductNameFields({name}){
+ const parsed=parseProductName(name);
+ const legacy=Boolean(name&&!parsed);
+ return <>
+  <label className="field"><span>Flower color</span><select className="form-select" name="color" defaultValue={parsed?parsed.color:legacy?'':FLOWER_COLORS[0]}>{legacy&&<option value="">— unchanged —</option>}{FLOWER_COLORS.map(c=><option key={c} value={c}>{c}</option>)}</select></label>
+  <label className="field"><span>Size</span><select className="form-select" name="size" defaultValue={parsed?parsed.size:legacy?'':SIZES[0].value}>{legacy&&<option value="">— unchanged —</option>}{SIZES.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
+  <p className="muted hint">The product name is saved as “Flower color - Size”, for example <b>Red - Big Bouquet</b>.</p>
+ </>;
+}
+
+function SummaryPage({cart,total,updateQty,updateCartItem,remove,submitOrder,accepting,setPage,options}){
+ const [fulfillment,setFulfillment]=useState('pickup');
+ const [customizing,setCustomizing]=useState(null);
+ const customItem=customizing?cart.find(x=>x.key===customizing):null;
+ const recap=item=>{const d=item.details||{};const parts=(Array.isArray(d.customization)?d.customization:[]).map(x=>x.name);if(Array.isArray(d.boboColors)&&d.boboColors.length)parts.push('Bobo colors: '+d.boboColors.join(', '));if(d.foilMessage)parts.push('Foil message: “'+d.foilMessage+'”');return parts.join(' · ');};
+ return <section className="container page-section">
+  <div className="page-title"><h1>Order summary.</h1></div>
+  {!cart.length
+  ?<div className="empty-state"><ShoppingBag size={34}/><h3>Your order is waiting for flowers.</h3><button className="btn btn-green" onClick={()=>setPage('catalog')}>Browse bouquets</button></div>
+  :<div className="summary-layout">
+   <div className="summary-list">
+    {cart.map(item=>{const text=recap(item);return <div className="summary-item" key={item.key}>
+     <div className="item-thumb"><Flower2 size={25}/></div>
+     <div className="grow">
+      <b>{item.name}</b>
+      <small>{item.type==='custom'?'Customized arrangement':[item.details?.category,item.details?.size].filter(Boolean).join(' · ')}</small>
+      {text&&<small className="item-custom">{text}</small>}
+      {item.cardMessage&&<small>Card message: “{item.cardMessage}”</small>}
+      <strong>{money(item.unit_price)}</strong>
+     </div>
+     <div className="item-controls">
+      <div className="qty-control"><button onClick={()=>updateQty(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button onClick={()=>updateQty(item.key,1)}><Plus size={13}/></button></div>
+      <button className="customize-btn" onClick={()=>setCustomizing(item.key)}><SlidersHorizontal size={13}/> Customize order</button>
+     </div>
+     <button className="icon-btn danger" onClick={()=>remove(item.key)}><Trash2 size={16}/></button>
+    </div>;})}
+   </div>
+   <aside className="checkout-card">
+    <h3>Order total</h3>
+    <div className="total-line"><span>Subtotal</span><b>{money(total)}</b></div>
+    <div className="total-line"><span>Final total</span><b>{money(total)}</b></div>
+    <form onSubmit={submitOrder}>
+     <label className="field-label">How will you receive your order?</label>
+     <div className="fulfillment">
+      <label className={fulfillment==='pickup'?'on':''}><input type="radio" name="fulfillment" value="pickup" checked={fulfillment==='pickup'} onChange={()=>setFulfillment('pickup')}/> Pickup at the shop</label>
+      <label className={fulfillment==='delivery'?'on':''}><input type="radio" name="fulfillment" value="delivery" checked={fulfillment==='delivery'} onChange={()=>setFulfillment('delivery')}/> Delivery</label>
+     </div>
+     {fulfillment==='delivery'&&<>
+      <label className="field-label">Delivery address &amp; personal details</label>
+      <textarea name="delivery_address" className="form-control" rows="3" required placeholder="House no., street, barangay, landmark, recipient name and contact number..."/>
+     </>}
+     <label className="field-label">Additional notes</label>
+     <textarea name="note" className="form-control" rows="3" placeholder="Share any details the owner should know..."/>
+     <button className="btn btn-green w-100 mt-3" disabled={!accepting}>Submit order for approval <ArrowRight size={16}/></button>
+    </form>
+    <small className="muted d-block mt-3">No online payment is collected. The owner reviews each request and arranges payment directly after approval. A wedding budget is not a confirmed price.</small>
+   </aside>
+  </div>}
+  {customItem&&<CustomizeOrderModal item={customItem} options={options} onClose={()=>setCustomizing(null)} onSave={patch=>{updateCartItem(customItem.key,patch);setCustomizing(null);}}/>}
+ </section>;
+}
 function OrdersPage({orders,notifications,markRead, markAll, settings,openChat}){return <section className="container page-section"><div className="page-title"><h1>My orders.</h1></div><NotificationList notifications={notifications} markRead={markRead} markAll={markAll}/><div className="orders-table-wrap"><h3>Order history</h3>{orders.length?<div className="table-responsive"><table className="table align-middle"><thead><tr><th>Order</th><th>Date</th><th>Type</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><b>#{o.id.slice(0,8).toUpperCase()}</b></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td>{orderType(o.order_type)}</td><td><b>{money(o.total_amount)}</b></td><td><span className={`status ${o.status}`}>{o.status}</span></td><td className="text-end">{CHAT_STATUSES.includes(o.status)&&<button className="btn btn-outline-green btn-sm" onClick={()=>openChat(o)}>Chat</button>}</td></tr>)}</tbody></table></div>:<div className="empty-state compact"><ClipboardList size={30}/><h3>No orders yet</h3><p>Your submitted orders will appear here.</p></div>}</div><div className="contact-strip"><b>Approved orders</b><p>Contact details appear in your notification once an order is approved.</p><p>{settings.address}</p></div></section>}
 
 // ---------------------------------------------------------------------
@@ -593,7 +793,7 @@ function ProductsAdmin({products,setEditProduct,deleteProduct}){
 function OptionsAdmin({options,setEditOption,deleteOption}){
  const [cat,setCat]=useState('All');
  const [q,setQ]=useState('');
- const cats=['All','Dried Flowers','Ribbon','Wrapper','Add-ons'];
+ const cats=['All',...OPTION_CATEGORIES,'Dried Flowers'];
  const term=q.trim().toLowerCase();
  const list=options.filter(o=>(cat==='All'||o.category===cat)&&(!term||`${o.name} ${o.description||''}`.toLowerCase().includes(term)));
  const activeCount=options.filter(o=>o.is_active!==false).length;
@@ -851,7 +1051,7 @@ function FlowerOptionsAdmin({options,attrs,previews,reload,setNotice}){
  const cancelBtn=<button type="button" className="btn btn-outline-green" onClick={()=>setEdit(null)}>Cancel</button>;
 
  return <>
-  <div className="admin-heading"><div><h1>Flower customization</h1><p>Manage what customers can choose on the Build a bouquet page.</p></div></div>
+  <div className="admin-heading"><div><h1>Flower customization</h1><p>Manage what customers can choose when they tap Customize order.</p></div></div>
   <div className="admin-panel">
    <div className="admin-toolbar">
     <div className="filter-pills">{tabs.map(([k,l])=><button key={k} className={tab===k?'selected':''} onClick={()=>{setTab(k);setEdit(null);}}>{l}<span className="pill-count">{counts[k]}</span></button>)}</div>
@@ -873,7 +1073,7 @@ function FlowerOptionsAdmin({options,attrs,previews,reload,setNotice}){
  </>;
 }
 
-function Modal({title,close,children}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><div className="modal-card"><div className="modal-heading"><h3>{title}</h3><button className="icon-btn" onClick={close}><X size={18}/></button></div>{children}</div></div>}
+function Modal({title,close,children,wide}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><div className={'modal-card'+(wide?' wide':'')}><div className="modal-heading"><h3>{title}</h3><button className="icon-btn" onClick={close}><X size={18}/></button></div>{children}</div></div>}
 function ProductCarousel({products}){
  const ref=useRef(null);
  const [paused,setPaused]=useState(false);

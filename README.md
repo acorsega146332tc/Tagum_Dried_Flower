@@ -8,9 +8,10 @@ A React + Supabase web application starter based on the uploaded **ORDRI-BLOOM: 
 - Account registration and login (Supabase Auth)
 - Special occasion bouquet catalog with occasion filters and search
 - Separate wedding request form
-- Custom bouquet builder with Dried Flowers, Ribbon, Wrapper, and Add-ons
-- Automatic estimated price calculation from the selected option prices
-- Order summary, quantity adjustment, and order submission
+- **Customize order** button in the order summary: flower colors, wrapper paper color, ribbons (red / blue / yellow satin) and add-ons (bobo balloons with inner balloon colors, foil balloons with a text message)
+- Wedding bouquets choose a style (cascade / round) and flower categories; big bouquets choose flower categories, wrapper, ribbons and add-ons
+- Automatic estimated price calculation from the selected option prices (re-validated on the server)
+- Order summary, quantity adjustment, pickup or delivery selection, and order submission (delivery requires an address)
 - My Orders and in-site notifications
 - Selectable FAQ chatbox with predefined answers
 
@@ -21,11 +22,11 @@ A React + Supabase web application starter based on the uploaded **ORDRI-BLOOM: 
 - Order queue with status filters, search and Approve / Disapprove review
 - Customer account list (name, mobile, Facebook link, role, join date)
 - Bouquet product management with search, add/edit/delete and availability status
-- Customization option and price management with category filters
+- Customization option and price management with category filters: add, edit, rename, price and remove options in every group (Flower Color, Wrapper, Ribbon, Add-ons, Flower Category, Bouquet Style)
 - FAQ question and response management
 - Shop settings editor: shop name, contact number, Facebook link and address (used in order approval notifications)
 
-The proposal excludes online payment, delivery tracking, and delivery management. The application does not add those features. It does not automatically approve orders: an owner must review each pending request.
+The proposal excludes online payment and delivery tracking. The application does not add those features: the customer only states whether the order is for pickup or delivery (delivery needs an address), and the owner still delivers or coordinates it manually. The application does not automatically approve orders: an owner must review each pending request.
 
 ## Requirements
 - Node.js 20 or newer (required by @supabase/supabase-js 2.x)
@@ -49,6 +50,8 @@ The proposal excludes online payment, delivery tracking, and delivery management
    ```
 
 5. In Supabase, open **SQL Editor**, paste and run `supabase/schema.sql`.
+
+   > **Already have a database?** `schema.sql` is idempotent and safe to re-run, so running it again upgrades an existing project in place. Alternatively run the individual `supabase/migration_*.sql` files in numeric order (finish with `supabase/migration_10_bouquet_customization.sql` — without it the website cannot submit orders, because the `place_order` function now takes the pickup/delivery arguments).
 6. In Supabase **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` while developing. Add your deployed website URL later.
 7. Start the website:
 
