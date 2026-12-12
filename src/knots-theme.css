@@ -787,3 +787,12 @@ p{color:#6b6661;font-size:1rem}
 .terms-body h4{font-size:14px;margin:0 0 5px;color:#243b30}
 .terms-body p{margin:0;font-size:13px;line-height:1.7}
 .terms-footer{display:flex;justify-content:flex-end;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* Long unbreakable strings (Facebook links, addresses, order notes) must wrap
+   inside their own box on narrow screens instead of overlapping other lines. */
+.notification-list .notification p,
+.notification-list .notification b,
+.notification-list .notification small,
+.notification p,
+.msg-bubble span,
+.review-custom li{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
