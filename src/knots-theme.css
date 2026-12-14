@@ -894,3 +894,9 @@ p{color:#6b6661;font-size:1rem}
 /* The customization/FAQ choice row had no grow rule, so its label box never
    absorbed the leftover width and long option names pushed the price out. */
 .option-choice .grow{flex:1;min-width:0}
+
+/* Admin toolbar is a row on desktop/tablet: size the carousel wrapper to its
+   content (exactly what the bare .filter-pills div did) so the search box stays
+   on the same line. On phones the toolbar stacks and it fills the row. */
+.admin-toolbar .pill-carousel{width:auto;min-width:0}
+@media(max-width:680px){.admin-toolbar .pill-carousel{width:100%}}
