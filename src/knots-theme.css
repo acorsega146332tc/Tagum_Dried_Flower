@@ -796,3 +796,58 @@ p{color:#6b6661;font-size:1rem}
 .notification p,
 .msg-bubble span,
 .review-custom li{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+
+/* Bouquet photo inside the order-summary thumbnail. Products without an image
+   still fall back to the flower icon rendered in App.jsx. */
+.item-thumb{overflow:hidden}
+.item-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* ==========================================================================
+   DARK MODE READABILITY FIXES
+   Base rules above keep light-mode hex colours. In dark mode some of those
+   boxes stay light while their text is forced light by the catch-all rules
+   below (e.g. [data-theme="dark"] p {color:#c9c3bb !important}) -> invisible.
+   This block re-points every remaining surface / text colour at the theme
+   tokens so every label stays legible on #141414.
+   ========================================================================== */
+
+/* --- 1. Light surfaces that swallowed light text ------------------------ */
+[data-theme="dark"] .loading-screen,
+[data-theme="dark"] .setup-wrap{background:var(--paper);color:var(--ink)}
+[data-theme="dark"] .loading-screen p{color:#c9c3bb !important}
+[data-theme="dark"] .setup-card{background:var(--surface);border-color:var(--line);box-shadow:none}
+[data-theme="dark"] .setup-card code{background:#2a2a2a;color:#9be3ad}
+[data-theme="dark"] .terms-intro{background:var(--sage);border-left-color:var(--gold)}
+[data-theme="dark"] .chip{background:var(--surface);border-color:var(--line);color:var(--ink)}
+[data-theme="dark"] .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+[data-theme="dark"] .customize-btn{background:var(--surface);border-color:var(--ink);color:var(--ink)}
+[data-theme="dark"] .customize-btn:hover{background:var(--ink);color:var(--paper)}
+[data-theme="dark"] .fulfillment label{background:var(--surface);border-color:var(--line);color:var(--ink)}
+[data-theme="dark"] .fulfillment label.on{background:var(--cream);border-color:var(--ink);color:var(--ink)}
+[data-theme="dark"] .btn-outline-danger:hover{background:#3a1f1f;border-color:#ff9c94;color:#ff9c94}
+/* white-on-white hover states: --ink flips to a light colour in dark mode,
+   so `background:var(--ink);color:#fff` would render white text on white. */
+[data-theme="dark"] .carousel-btn{background:var(--surface);color:var(--ink)}
+[data-theme="dark"] .carousel-btn:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+[data-theme="dark"] .attach-preview button{background:var(--ink);color:var(--paper)}
+
+/* --- 2. Badges / pills: keep a dark chip instead of a light one --------- */
+[data-theme="dark"] .status{background:#2a2a2a;color:#e9e5e0}
+[data-theme="dark"] .req-tag{background:#3d3524;color:#ffd98a}
+[data-theme="dark"] .side-badge{background:#2a2a2a;color:#ffd98a}
+
+/* --- 3. Text colours that never got a dark override --------------------- */
+[data-theme="dark"] .availability{color:#9be3ad}
+[data-theme="dark"] .availability.closed,
+[data-theme="dark"] .availability-large.closed{color:#ff9f93}
+[data-theme="dark"] .side-availability.closed{color:#ff9f93 !important}
+[data-theme="dark"] .review-custom li{color:#c9c3bb}
+[data-theme="dark"] .icon-btn.danger,
+[data-theme="dark"] .danger{color:#ff9c94 !important}
+[data-theme="dark"] .terms-check{color:#c9c3bb !important}
+[data-theme="dark"] .terms-check .terms-link{color:#9fc8ff}
+[data-theme="dark"] .terms-check .terms-link:hover{color:#c9dcff}
+[data-theme="dark"] .like-btn.on,
+[data-theme="dark"] .liked-tag{color:#ff9f93}
+[data-theme="dark"] .footer-contact em,
+[data-theme="dark"] .empty-state svg{color:#a8a29b}
