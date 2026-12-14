@@ -851,3 +851,46 @@ p{color:#6b6661;font-size:1rem}
 [data-theme="dark"] .liked-tag{color:#ff9f93}
 [data-theme="dark"] .footer-contact em,
 [data-theme="dark"] .empty-state svg{color:#a8a29b}
+
+/* ==========================================================================
+   ADMIN WORKSPACE — CELLPHONE / TABLET LAYOUT
+   The admin already collapses to one column at 900px. These rules fix the two
+   things that still fought a small screen: the section nav hid five of its
+   eight links behind an invisible horizontal scroller (the theme suppresses the
+   scrollbar, so nothing hinted there was more), and the KPI row dropped to a
+   single column below 420px, pushing the sales chart far down the page.
+   ========================================================================== */
+
+@media(max-width:900px){
+  /* Wrap the section links instead of scrolling them off-screen. */
+  .admin-side-nav{flex-wrap:wrap;overflow-x:visible;scrollbar-width:auto;-webkit-overflow-scrolling:auto}
+  .admin-side-nav::-webkit-scrollbar{display:block}
+  .side-link{white-space:normal}
+  /* Landscape phones: scroll wide tables inside their card instead of
+     squeezing every column into a few pixels. */
+  .admin-panel .table{min-width:620px}
+}
+
+@media(max-width:680px){
+  /* Two-column section grid so every admin area is one tap away. */
+  .admin-side-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px}
+  .side-link{width:100%;padding:10px 11px;gap:8px;align-items:center}
+  .side-link span{flex:1;min-width:0;overflow-wrap:anywhere}
+  .admin-side-foot{flex-wrap:wrap;gap:8px 12px}
+  .empty-state{padding:34px 16px}
+  .empty-state.compact{padding:24px 14px}
+}
+
+@media(max-width:420px){
+  /* Keep the four KPI cards two-up and shrink their type so long peso amounts
+     still fit, rather than stacking into a very long column. */
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi-card{padding:12px}
+  .kpi-label{font-size:10.5px;letter-spacing:.8px;flex-wrap:wrap;gap:4px 6px}
+  .kpi-value{font-size:19px}
+  .kpi-note{font-size:11.5px}
+}
+
+/* The customization/FAQ choice row had no grow rule, so its label box never
+   absorbed the leftover width and long option names pushed the price out. */
+.option-choice .grow{flex:1;min-width:0}
