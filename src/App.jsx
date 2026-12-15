@@ -109,7 +109,7 @@ function OrderReviewItems({order,products}){
     <div className="grow">
      <b>{i.item_name}</b>
      <small>Quantity {i.quantity} · Unit price {money(i.unit_price)}</small>
-     {custom.length>0&&<ul className="review-custom">{custom.map((c,k)=><li key={k}><span>{c.category}</span>{c.name}{Number(c.price)>0?` — ${money(c.price)}`:' — included'}</li>)}</ul>}
+     {custom.length>0&&<ul className="review-custom">{custom.map((c,k)=><li key={k}><span>{c.category}</span>{c.name}{Number(c.qty)>1?` × ${c.qty}`:''}{Number(c.price)>0?` — ${money(Number(c.price)*(Number(c.qty)||1))}`:' — included'}</li>)}</ul>}
      {d.base_price!==undefined&&custom.length>0&&<small className="muted">Bouquet base price {money(d.base_price)}</small>}
      {Array.isArray(d.boboColors)&&d.boboColors.length>0&&<small className="muted">Bobo balloon colors: {d.boboColors.join(', ')}</small>}
      {d.foilMessage&&<small className="muted">Foil balloon message: “{d.foilMessage}”</small>}
@@ -477,25 +477,41 @@ function CustomizeOrderModal({item,options,onClose,onSave}){
  const prev=Array.isArray(item.details?.customization)?item.details.customization:[];
  const [single,setSingle]=useState(()=>{const s={};prev.forEach(c=>{if(SINGLE_GROUPS.includes(c.category))s[c.category]=c.id;});return s;});
  const [multi,setMulti]=useState(()=>{const m={};prev.forEach(c=>{if(c.category==='Add-ons'||c.category==='Flower Category')(m[c.category]=m[c.category]||[]).push(c.id);});return m;});
+ // Flower category choices are sold per stem / per piece, so every choice in
+ // that group carries its own quantity. Missing entry = quantity 1.
+ const [optQty,setOptQty]=useState(()=>{const q={};prev.forEach(c=>{const n=Number(c.qty);if(n>0)q[c.id]=n;});return q;});
  const [boboColors,setBoboColors]=useState(()=>Array.isArray(item.details?.boboColors)?item.details.boboColors:[]);
  const [foilMessage,setFoilMessage]=useState(item.details?.foilMessage||'');
  const groups=mode==='wedding'
-  ?[{cat:'Bouquet Style',required:true,note:'Choose one style for your wedding bouquet.'},{cat:'Flower Category',multi:true,required:true,note:'Choose one or more — each choice is added to the price.'}]
+  ?[{cat:'Bouquet Style',required:true,note:'Choose one style for your wedding bouquet.'},{cat:'Flower Category',multi:true,required:true,note:'Choose one or more — each choice is priced per stem or piece, set the quantity with − / +.'}]
   :mode==='big'
-  ?[{cat:'Flower Category',multi:true,note:'Choose one or more — each choice is added to the price.'},{cat:'Wrapper'},{cat:'Ribbon'},{cat:'Add-ons',multi:true}]
+  ?[{cat:'Flower Category',multi:true,note:'Choose one or more — each choice is priced per stem or piece, set the quantity with − / +.'},{cat:'Wrapper'},{cat:'Ribbon'},{cat:'Add-ons',multi:true}]
   :[{cat:'Flower Color'},{cat:'Wrapper'},{cat:'Ribbon'},{cat:'Add-ons',multi:true}];
  const isMulti=cat=>groups.some(g=>g.cat===cat&&g.multi);
  const ids=cat=>isMulti(cat)?(multi[cat]||[]):(single[cat]?[single[cat]]:[]);
- const chosen=groups.flatMap(g=>ids(g.cat).map(id=>rows(g.cat).find(o=>o.id===id)).filter(Boolean));
+ const hasQty=cat=>cat==='Flower Category';
+ const qtyOf=(cat,id)=>hasQty(cat)&&ids(cat).includes(id)?Math.max(1,Number(optQty[id])||1):0;
+ const chosen=groups.flatMap(g=>ids(g.cat).map(id=>{const o=rows(g.cat).find(x=>x.id===id);if(!o)return null;return hasQty(g.cat)?{...o,qty:qtyOf(g.cat,id)}:o;}).filter(Boolean));
  const base=Number(item.details?.base_price!==undefined?item.details.base_price:item.unit_price);
- const total=base+chosen.reduce((s,o)=>s+Number(o.price||0),0);
+ const total=base+chosen.reduce((s,o)=>s+Number(o.price||0)*(Number(o.qty)||1),0);
  const addonNames=chosen.filter(o=>o.category==='Add-ons').map(o=>o.name||'');
  const hasBobo=addonNames.some(n=>/bobo/i.test(n));
  const hasFoil=addonNames.some(n=>/foil/i.test(n));
  const toggle=(cat,id)=>{if(isMulti(cat))setMulti(m=>{const cur=m[cat]||[];return {...m,[cat]:cur.includes(id)?cur.filter(x=>x!==id):[...cur,id]};});else setSingle(s=>({...s,[cat]:s[cat]===id?undefined:id}));};
+ // Quantity stepper for the flower category options: + selects the option when
+ // it is not chosen yet, - removes it once it reaches zero.
+ const step=(cat,id,delta)=>{if(!hasQty(cat))return;const on=ids(cat).includes(id);
+  if(delta>0){
+   if(!on){toggle(cat,id);setOptQty(q=>({...q,[id]:Number(q[id])>0?q[id]:1}));}
+   else setOptQty(q=>({...q,[id]:Math.min(99,(Number(q[id])||1)+1)}));
+  }else{
+   if(!on)return;const next=(Number(optQty[id])||1)-1;
+   if(next<1){setOptQty(q=>{const rest={...q};delete rest[id];return rest;});toggle(cat,id);}
+   else setOptQty(q=>({...q,[id]:next}));
+  }};
  const missing=groups.filter(g=>g.required&&!ids(g.cat).length).map(g=>g.cat);
  const blocked=missing.length>0||(hasFoil&&!foilMessage.trim());
- const save=()=>{if(blocked)return;onSave({unit_price:total,details:{...(item.details||{}),size,base_price:base,customization:chosen.map(o=>({category:o.category,id:o.id,name:o.name,price:Number(o.price||0)})),boboColors:hasBobo?boboColors:[],foilMessage:hasFoil?foilMessage.trim():''}});};
+ const save=()=>{if(blocked)return;onSave({unit_price:total,details:{...(item.details||{}),size,base_price:base,customization:chosen.map(o=>({category:o.category,id:o.id,name:o.name,price:Number(o.price||0),qty:Number(o.qty)||1})),boboColors:hasBobo?boboColors:[],foilMessage:hasFoil?foilMessage.trim():''}});};
  const groupLabel=cat=>OPTION_GROUP_LABELS[cat]||cat;
  return <Modal wide title={'Customize order · '+item.name} close={onClose}>
   <div className="custom-layout">
@@ -509,7 +525,22 @@ function CustomizeOrderModal({item,options,onClose,onSave}){
       {g.note&&<p>{g.note}</p>}
       {list.length?(chips
        ?<div className="chip-grid">{list.map(o=>{const on=ids(g.cat).includes(o.id);return <button type="button" key={o.id} className={'chip'+(on?' on':'')} onClick={()=>toggle(g.cat,o.id)}>{o.name}</button>;})}</div>
-       :<div className="option-list">{list.map(o=>{const on=ids(g.cat).includes(o.id);const out=o.is_in_stock===false;return <button type="button" key={o.id} className={'option-choice'+(on?' active':'')+(out?' out':'')} disabled={out} onClick={()=>toggle(g.cat,o.id)}><span className="radio-dot">{on&&<i/>}</span><span className="grow"><b>{o.name}</b>{o.description&&<small>{o.description}</small>}</span>{out?<em className="stock-tag">Out of stock</em>:<strong>{Number(o.price)>0?money(o.price):'Included'}</strong>}</button>;})}</div>)
+       :<div className="option-list">{list.map(o=>{
+         const on=ids(g.cat).includes(o.id);
+         const out=o.is_in_stock===false;
+         const qty=hasQty(g.cat)?(on?qtyOf(g.cat,o.id):0):0;
+         const line=<><span className="radio-dot">{on&&<i/>}</span><span className="grow"><b>{o.name}</b>{o.description&&<small>{o.description}</small>}</span>
+          {hasQty(g.cat)&&<span className="qty-control opt-qty" onClick={e=>e.stopPropagation()}>
+            <button type="button" aria-label={'One less '+o.name} disabled={!on} onClick={()=>step(g.cat,o.id,-1)}><Minus size={11}/></button>
+            <b>{qty}</b>
+            <button type="button" aria-label={'One more '+o.name} onClick={()=>step(g.cat,o.id,1)}><Plus size={11}/></button>
+          </span>}
+          {out?<em className="stock-tag">Out of stock</em>:<strong>{Number(o.price)>0?money(qty>1?Number(o.price)*qty:Number(o.price)):'Included'}</strong>}</>;
+         const cls='option-choice'+(on?' active':'')+(out?' out':'')+(hasQty(g.cat)?' has-qty':'');
+         return hasQty(g.cat)
+          ?<div key={o.id} className={cls} role="button" tabIndex={out?-1:0} aria-disabled={out||undefined} aria-pressed={on} onClick={out?undefined:()=>toggle(g.cat,o.id)} onKeyDown={out?undefined:e=>{if(e.target!==e.currentTarget)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle(g.cat,o.id);}}}>{line}</div>
+          :<button type="button" key={o.id} className={cls} disabled={out} onClick={()=>toggle(g.cat,o.id)}>{line}</button>;
+       })}</div>)
       :<small className="muted">No options available yet.</small>}
      </div>;
     })}
@@ -520,7 +551,7 @@ function CustomizeOrderModal({item,options,onClose,onSave}){
     <p><b>Price summary</b></p>
     <div className="summary-lines">
      <div><span>Bouquet base price</span><b>{money(base)}</b></div>
-     {chosen.map(o=><div key={o.id}><span>{o.name}</span><b>{Number(o.price)>0?money(o.price):'Included'}</b></div>)}
+     {chosen.map(o=><div key={o.id}><span>{o.name}{Number(o.qty)>1?` × ${o.qty}`:''}</span><b>{Number(o.price)>0?money(Number(o.price)*(Number(o.qty)||1)):'Included'}</b></div>)}
     </div>
     <div className="total-line"><span>Item total</span><b>{money(total)}</b></div>
     <button className="btn btn-green w-100 mt-3" disabled={blocked} onClick={save}>Save customization <ArrowRight size={16}/></button>
@@ -548,7 +579,7 @@ function SummaryPage({cart,total,updateQty,updateCartItem,remove,submitOrder,acc
  const [customizing,setCustomizing]=useState(null);
  const [showTerms,setShowTerms]=useState(false);
  const customItem=customizing?cart.find(x=>x.key===customizing):null;
- const recap=item=>{const d=item.details||{};const parts=(Array.isArray(d.customization)?d.customization:[]).map(x=>x.name);if(Array.isArray(d.boboColors)&&d.boboColors.length)parts.push('Bobo colors: '+d.boboColors.join(', '));if(d.foilMessage)parts.push('Foil message: “'+d.foilMessage+'”');return parts.join(' · ');};
+ const recap=item=>{const d=item.details||{};const parts=(Array.isArray(d.customization)?d.customization:[]).map(x=>Number(x.qty)>1?x.name+' × '+x.qty:x.name);if(Array.isArray(d.boboColors)&&d.boboColors.length)parts.push('Bobo colors: '+d.boboColors.join(', '));if(d.foilMessage)parts.push('Foil message: “'+d.foilMessage+'”');return parts.join(' · ');};
  return <section className="container page-section">
   <div className="page-title"><h1>Order summary.</h1></div>
   {!cart.length

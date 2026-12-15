@@ -587,6 +587,7 @@ declare
   v_colors jsonb;
   v_key text;
   v_elem jsonb;
+  v_opt_qty integer;
   v_opt public.customization_options%rowtype;
   v_prod public.products%rowtype;
   v_opt_count integer;
@@ -655,10 +656,15 @@ begin
           select * into v_opt from public.customization_options
             where id::text = v_elem->>'id' and is_active = true;
           if not found then raise exception 'A customization option is no longer available.'; end if;
-          v_price := v_price + v_opt.price;
+          -- flower category options are sold per stem / per piece: the quantity
+          -- (default 1) is multiplied into the price, everything else is flat
+          v_opt_qty := case when v_opt.category = 'Flower Category' and (v_elem->>'qty') ~ '^[0-9]{1,3}$'
+                            then least((v_elem->>'qty')::integer, 99) else 1 end;
+          v_opt_qty := greatest(v_opt_qty, 1);
+          v_price := v_price + v_opt.price * v_opt_qty;
           v_opt_count := v_opt_count + 1;
           v_custom := coalesce(v_custom, '[]'::jsonb) || jsonb_build_array(
-            jsonb_build_object('category', v_opt.category, 'id', v_opt.id, 'name', v_opt.name, 'price', v_opt.price));
+            jsonb_build_object('category', v_opt.category, 'id', v_opt.id, 'name', v_opt.name, 'price', v_opt.price, 'qty', v_opt_qty));
         end loop;
         if v_opt_count > 40 then raise exception 'Too many customization choices.'; end if;
         if v_custom is not null then v_clean := v_clean || jsonb_build_object('customization', v_custom); end if;

@@ -751,6 +751,16 @@ p{color:#6b6661;font-size:1rem}
 .addon-extra textarea:focus{border-color:var(--ink)}
 .option-list{display:flex;flex-direction:column}
 .option-list .option-choice{margin:0 0 8px}
+/* Quantity stepper for the flower category options (sold per stem / per piece).
+   The row itself becomes a div with role="button" so the stepper buttons can
+   live inside it without nesting interactive elements. */
+.option-choice.has-qty{cursor:pointer;flex-wrap:wrap}
+.option-choice.has-qty:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.option-choice.has-qty .grow{flex:1 1 130px}
+.option-choice.has-qty .opt-qty{margin-left:auto;flex:none;gap:6px;padding:3px 5px}
+.option-choice.has-qty .opt-qty button{cursor:pointer;display:inline-flex;align-items:center}
+.option-choice.has-qty .opt-qty button:disabled{color:#b7beb7;cursor:not-allowed}
+.option-choice.has-qty strong{white-space:nowrap}
 .fulfillment{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 16px}
 .fulfillment label{border:1px solid var(--line);background:#fff;padding:12px;display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer;color:var(--ink)}
 .fulfillment label.on{border-color:var(--ink);background:var(--cream)}
